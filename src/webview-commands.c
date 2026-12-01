@@ -214,10 +214,10 @@ COMMAND cmd_webview_create(RXIFRM *frm, void *ctx) {
 
 #ifdef _WIN32
     wc->lock = CreateEvent(
-        NULL,                       // default security attributes
-        TRUE,                       // manual-reset event
-        FALSE,                      // initial state is nonsignaled
-        TEXT("WebView_Task_Launch") // object name
+        NULL,   // default security attributes
+        TRUE,   // manual-reset event
+        FALSE,  // initial state is nonsignaled
+        NULL    // unnamed: each window gets its own event
     );
     if (!wc->lock) return RXR_FALSE;
     wc->thread = _beginthread(Run_WebView_Thread, 0, hob->data);
