@@ -1,0 +1,86 @@
+REBOL [
+	Title:   "Rebol WebView Extension"
+	Name:    webview
+	Version: 0.1.0
+	Needs:   3.22.5
+	Author:  @Oldes
+	License: MIT
+	Url:     https://github.com/Oldes/Rebol-WebView
+	Purpose: {
+		Native WebView windows (WebView2 / WebKitGTK / WKWebView), each
+		running in its own thread, driven from Rebol.
+	}
+]
+
+;; ---------------------------------------------------------------------------
+;; C-side configuration
+;; (the WebView library itself is included from the private webview-ext.h,
+;; which must not be called webview.h - that is the library's own header)
+
+;; Extra declarations the generated header must carry.
+c-header: {
+extern REBCNT Handle_WebView;
+}
+
+;; ---------------------------------------------------------------------------
+;; Path-accessor words are collected from `handles:` below.
+words: [
+	arg: []
+]
+
+;; ---------------------------------------------------------------------------
+;; Handle types and their path accessors.
+handles: [
+	webview-handle: [
+		"WebView handle"
+		;NAME        GET      SET    DESCRIPTION
+		resources    block!   none   "example.."
+	]
+]
+
+;; ---------------------------------------------------------------------------
+;; Commands. Order is significant - it fixes the command indices.
+commands: [
+	version: [
+		"Get the library's version information"
+	]
+	create: [
+		"Create a new WebView handle"
+		/debug "Enable developer tools if supported by the backend"
+	]
+	eval: [
+		"Evaluates arbitrary JavaScript code"
+		webview [handle!] "webview instance"
+		code    [string!] "JS code to evaluate"
+	]
+	set-title: [
+		"Updates the title of the native window"
+		webview [handle!] "webview instance"
+		title   [string!] "new title"
+	]
+	set-size: [
+		"Updates the size of the native window"
+		webview [handle!] "webview instance"
+		size    [pair!]   "new size"
+		hint    [integer!] "NONE=0, MIN=1, MAX=2, FIXED=3"
+	]
+	set-html: [
+		"Load HTML content into the webview"
+		webview [handle!] "webview instance"
+		html    [string!] "HTML content"
+	]
+	navigate: [
+		"Navigates webview to the given URL"
+		webview [handle!] "webview instance"
+		url     [url! string!] "URL or properly encoded data URI"
+	]
+	init: [
+		"Injects JavaScript code to be executed immediately upon loading a page"
+		webview [handle!] "webview instance"
+		code    [string!] "JS code to be executed before window.onload"
+	]
+	close: [
+		"Destroys a webview instance and closes the native window"
+		webview [handle!] "webview instance"
+	]
+]

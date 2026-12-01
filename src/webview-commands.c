@@ -6,55 +6,30 @@
 //
 // SPDX-License-Identifier: MIT
 // =============================================================================
-// Rebol/WebView extension
+// Rebol/WebView extension - command implementations
 // =============================================================================
 
 
-#include "webview-rebol-extension.h"
+#include "gen-webview.h"
+#include "webview-ext.h"
 
 #include <stdio.h>
+#include <string.h>
 #ifdef _WIN32
 #include <process.h>  // For _beginthread/_endthread
+#define strdup _strdup
 #else
 #include <unistd.h>
 #include <stdlib.h>
 #endif
-#define COMMAND int
 
-#define FRM_IS_HANDLE(n, t)   (RXA_TYPE(frm,n) == RXT_HANDLE && RXA_HANDLE_TYPE(frm, n) == t)
-#define ARG_Is_WebView(n)     FRM_IS_HANDLE(n, Handle_WebViewHandle)
+#define ARG_Is_WebView(n)     FRM_IS_HANDLE(n, Handle_WebView)
 #define ARG_WebView(n)        (ARG_Is_WebView(n) ? (reb_webview_context*)(RXA_HANDLE_CONTEXT(frm, n)->handle) : NULL)
 #define ARG_String(n)         (char*)(((REBSER*)(RXA_ARG(frm, n).series))->data) + RXA_INDEX(frm, n)
-#define ARG_Double(n)         RXA_DEC64(frm,n)
-#define ARG_Float(n)          (float)RXA_DEC64(frm,n)
-#define ARG_Int32(n)          RXA_INT32(frm,n)
-#define ARG_Handle_Series(n)  RXA_HANDLE_CONTEXT(frm, n)->series;
-
-#define RETURN_HANDLE(hob)                   \
-    RXA_HANDLE(frm, 1)       = hob;          \
-    RXA_HANDLE_TYPE(frm, 1)  = hob->sym;     \
-    RXA_HANDLE_FLAGS(frm, 1) = hob->flags;   \
-    RXA_TYPE(frm, 1) = RXT_HANDLE;           \
-    return RXR_VALUE
-
-#define APPEND_STRING(str, ...) \
-    len = snprintf(NULL,0,__VA_ARGS__);\
-    if (len > SERIES_REST(str)-SERIES_LEN(str)) {\
-        RL_EXPAND_SERIES(str, SERIES_TAIL(str), len);\
-        SERIES_TAIL(str) -= len;\
-    }\
-    len = snprintf( \
-        SERIES_TEXT(str)+SERIES_TAIL(str),\
-        SERIES_REST(str)-SERIES_TAIL(str),\
-        __VA_ARGS__\
-    );\
-    SERIES_TAIL(str) += len;
-
-#define RETURN_ERROR(err)  do {RXA_SERIES(frm, 1) = err; return RXR_ERROR;} while(0)
 
 
-REBLEN Common_mold(REBHOB *hob, REBSER *str) {
-    REBLEN len;
+int WebViewHandle_mold(REBHOB *hob, REBSER *str) {
+    int len;
     if (!str) return 0;
     SERIES_TAIL(str) = 0;
     APPEND_STRING(str, "0#%lx", (unsigned long)(uintptr_t)hob->handle);
@@ -147,9 +122,9 @@ int WebViewHandle_free(void* hndl) {
 
 int WebViewHandle_get_path(REBHOB *hob, REBCNT word, REBCNT *type, RXIARG *arg) {
 //  ma_engine* engine = (ma_engine*)hob->data;
-    word = RL_FIND_WORD(arg_words, word);
+    word = RL_FIND_WORD(Webview_arg_words, word);
     switch (word) {
-    case W_ARG_RESOURCES:
+    case W_WEBVIEW_ARG_RESOURCES:
         *type = RXT_BLOCK;
         arg->series = hob->series;
         arg->index = 0;
@@ -161,7 +136,7 @@ int WebViewHandle_get_path(REBHOB *hob, REBCNT word, REBCNT *type, RXIARG *arg) 
 }
 int WebViewHandle_set_path(REBHOB *hob, REBCNT word, REBCNT *type, RXIARG *arg) {
 //  ma_engine* engine = (ma_engine*)hob->data;
-    word = RL_FIND_WORD(arg_words, word);
+    word = RL_FIND_WORD(Webview_arg_words, word);
     switch (word) {
 //  case W_ARG_VOLUME:
 //      switch (*type) {
@@ -214,16 +189,7 @@ void* Run_WebView_Thread(void* arg) {
 
 
 
-COMMAND cmd_init_words(RXIFRM *frm, void *ctx) {
-    arg_words  = RL_MAP_WORDS((REBSER*)RXA_SERIES(frm,1));
-    type_words = RL_MAP_WORDS((REBSER*)RXA_SERIES(frm,2));
-
-    // custom initialization may be done here...
-
-    return RXR_TRUE;
-}
-
-COMMAND cmd_version(RXIFRM *frm, void *ctx) {
+COMMAND cmd_webview_version(RXIFRM *frm, void *ctx) {
     const webview_version_info_t *info = webview_version();
 
     RXA_TYPE(frm, 1) = RXT_TUPLE;
@@ -235,9 +201,9 @@ COMMAND cmd_version(RXIFRM *frm, void *ctx) {
     return RXR_VALUE;
 }
 
-COMMAND cmd_create(RXIFRM *frm, void *ctx) {
+COMMAND cmd_webview_create(RXIFRM *frm, void *ctx) {
     
-    REBHOB *hob = RL_MAKE_HANDLE_CONTEXT(Handle_WebViewHandle);
+    REBHOB *hob = RL_MAKE_HANDLE_CONTEXT(Handle_WebView);
     if (!hob) return RXR_FALSE;
     reb_webview_context *wc = (reb_webview_context*)hob->data;
 
@@ -305,7 +271,7 @@ COMMAND cmd_create(RXIFRM *frm, void *ctx) {
 
 
 
-COMMAND cmd_eval(RXIFRM *frm, void *ctx) {
+COMMAND cmd_webview_eval(RXIFRM *frm, void *ctx) {
     reb_webview_context *wc = ARG_WebView(1);
     char *str = ARG_String(2);
     if (!wc || !wc->w) return RXR_FALSE;
@@ -315,7 +281,7 @@ COMMAND cmd_eval(RXIFRM *frm, void *ctx) {
     return RXR_UNSET;
 }
 
-COMMAND cmd_set_title(RXIFRM *frm, void *ctx) {
+COMMAND cmd_webview_set_title(RXIFRM *frm, void *ctx) {
     reb_webview_context *wc = ARG_WebView(1);
     char *str = ARG_String(2);
     if (!wc || !wc->w) return RXR_FALSE;
@@ -325,7 +291,7 @@ COMMAND cmd_set_title(RXIFRM *frm, void *ctx) {
     return RXR_UNSET;
 }
 
-COMMAND cmd_set_size(RXIFRM *frm, void *ctx) {
+COMMAND cmd_webview_set_size(RXIFRM *frm, void *ctx) {
     reb_webview_context *wc = ARG_WebView(1);
     char *str = ARG_String(2);
     if (!wc || !wc->w) return RXR_FALSE;
@@ -339,7 +305,7 @@ COMMAND cmd_set_size(RXIFRM *frm, void *ctx) {
     return RXR_UNSET;
 }
 
-COMMAND cmd_set_html(RXIFRM *frm, void *ctx) {
+COMMAND cmd_webview_set_html(RXIFRM *frm, void *ctx) {
     reb_webview_context *wc = ARG_WebView(1);
     char *str = ARG_String(2);
     if (!wc || !wc->w) return RXR_FALSE;
@@ -349,7 +315,7 @@ COMMAND cmd_set_html(RXIFRM *frm, void *ctx) {
     return RXR_UNSET;
 }
 
-COMMAND cmd_navigate(RXIFRM *frm, void *ctx) {
+COMMAND cmd_webview_navigate(RXIFRM *frm, void *ctx) {
     reb_webview_context *wc = ARG_WebView(1);
     char *str = ARG_String(2);
     if (!wc || !wc->w) return RXR_FALSE;
@@ -359,7 +325,7 @@ COMMAND cmd_navigate(RXIFRM *frm, void *ctx) {
     return RXR_UNSET;
 }
 
-COMMAND cmd_init(RXIFRM *frm, void *ctx) {
+COMMAND cmd_webview_init(RXIFRM *frm, void *ctx) {
     reb_webview_context *wc = ARG_WebView(1);
     char *str = ARG_String(2);
     if (!wc || !wc->w) return RXR_FALSE;
@@ -369,7 +335,7 @@ COMMAND cmd_init(RXIFRM *frm, void *ctx) {
     return RXR_UNSET;
 }
 
-COMMAND cmd_close(RXIFRM *frm, void *ctx) {
+COMMAND cmd_webview_close(RXIFRM *frm, void *ctx) {
     reb_webview_context *wc = ARG_WebView(1);
     if (!wc || !wc->w) return RXR_FALSE;
 

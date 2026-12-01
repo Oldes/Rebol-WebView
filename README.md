@@ -88,3 +88,11 @@ Destroys a webview instance and closes the native window
 * `webview` `[handle!]` webview instance
 
 
+## Used handles and its getters / setters
+
+#### __WEBVIEW-HANDLE__ - WebView handle
+
+```rebol
+;Refinement       Gets                Sets                          Description
+/resources        block!              none                          "example.."
+```
