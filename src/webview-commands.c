@@ -169,7 +169,7 @@ void* Run_WebView_Thread(void* arg) {
 
     reb_webview_context *ctx = (reb_webview_context*)arg;
     ctx->w = webview_create(ctx->debug, NULL);
-    webview_bind(ctx->w, "hello", hello, &ctx);
+    webview_bind(ctx->w, "hello", hello, ctx);
 
 // Signal main thread that wc->w is ready
 #ifdef _WIN32
