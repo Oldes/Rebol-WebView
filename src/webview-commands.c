@@ -48,6 +48,7 @@ static void safe_eval_cb(webview_t w, void *arg) {
 }
 static void set_title_cb(webview_t wv, void *arg) {
     webview_set_title(wv, (char*)arg);
+    free((char*)arg);
 }
 static void set_size_cb(webview_t wv, void *arg) {
     reb_webview_context *wc = (reb_webview_context*)arg;
@@ -55,6 +56,7 @@ static void set_size_cb(webview_t wv, void *arg) {
 }
 static void set_html_cb(webview_t wv, void *arg) {
     webview_set_html(wv, (char*)arg);
+    free((char*)arg);
 }
 static void navigate_cb(webview_t w, void *arg) {
     webview_navigate(w, (char*)arg);
@@ -67,7 +69,6 @@ static void init_cb(webview_t w, void *arg) {
 static void terminate_cb(webview_t w, void *arg) {
     webview_terminate(w);
 }
-
 
 
 #ifdef _WIN32
@@ -286,14 +287,13 @@ COMMAND cmd_webview_set_title(RXIFRM *frm, void *ctx) {
     char *str = ARG_String(2);
     if (!wc || !wc->w) return RXR_FALSE;
 
-    webview_dispatch(wc->w, set_title_cb, str);
+    webview_dispatch(wc->w, set_title_cb, strdup(str));
 
     return RXR_UNSET;
 }
 
 COMMAND cmd_webview_set_size(RXIFRM *frm, void *ctx) {
     reb_webview_context *wc = ARG_WebView(1);
-    char *str = ARG_String(2);
     if (!wc || !wc->w) return RXR_FALSE;
 
     wc->width  = (int)RXA_PAIR(frm, 2).x;
@@ -310,7 +310,7 @@ COMMAND cmd_webview_set_html(RXIFRM *frm, void *ctx) {
     char *str = ARG_String(2);
     if (!wc || !wc->w) return RXR_FALSE;
 
-    webview_dispatch(wc->w, set_html_cb, str);
+    webview_dispatch(wc->w, set_html_cb, strdup(str));
 
     return RXR_UNSET;
 }
