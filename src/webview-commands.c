@@ -11,9 +11,14 @@
 
 
 #include "webview-rebol-extension.h"
-#include <stdio.h>
-#include <process.h>  // For _beginthread/_endthread
 
+#include <stdio.h>
+#ifdef _WIN32
+#include <process.h>  // For _beginthread/_endthread
+#else
+#include <unistd.h>
+#include <stdlib.h>
+#endif
 #define COMMAND int
 
 #define FRM_IS_HANDLE(n, t)   (RXA_TYPE(frm,n) == RXT_HANDLE && RXA_HANDLE_TYPE(frm, n) == t)
@@ -179,29 +184,39 @@ int WebViewHandle_set_path(REBHOB *hob, REBCNT word, REBCNT *type, RXIARG *arg) 
 
 
 
-void Run_WebView_Thread(void* arg) {
+void* Run_WebView_Thread(void* arg) {
+#ifdef _WIN32
     CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+#endif
 
     reb_webview_context *ctx = (reb_webview_context*)arg;
-
     ctx->w = webview_create(ctx->debug, NULL);
-
     webview_bind(ctx->w, "hello", hello, &ctx);
 
+// Signal main thread that wc->w is ready
+#ifdef _WIN32
     SetEvent(ctx->lock);
+#else
+    pthread_mutex_lock(&ctx->lock_mutex);
+    ctx->lock_signaled = 1;
+    pthread_cond_signal(&ctx->lock_cond);
+    pthread_mutex_unlock(&ctx->lock_mutex);
+#endif
 
     webview_run(ctx->w);
     trace("run ended");
     debug_print("ctx? %p %p\n", ctx, ctx->w);
     webview_destroy(ctx->w);
     ctx->w = NULL;
+
+    return NULL;
 }
 
 
 
 COMMAND cmd_init_words(RXIFRM *frm, void *ctx) {
-    arg_words  = RL_MAP_WORDS(RXA_SERIES(frm,1));
-    type_words = RL_MAP_WORDS(RXA_SERIES(frm,2));
+    arg_words  = RL_MAP_WORDS((REBSER*)RXA_SERIES(frm,1));
+    type_words = RL_MAP_WORDS((REBSER*)RXA_SERIES(frm,2));
 
     // custom initialization may be done here...
 
@@ -248,7 +263,36 @@ COMMAND cmd_create(RXIFRM *frm, void *ctx) {
     // the icon (used from application resources)
     webview_dispatch(wc->w, set_icon_cb, NULL);
 #else
-    //TODO: Posix!
+
+    pthread_mutex_init(&wc->lock_mutex, NULL);
+    pthread_cond_init(&wc->lock_cond, NULL);
+    wc->lock_signaled = 0;
+
+    // Start thread
+    int err = pthread_create(&wc->thread, NULL, Run_WebView_Thread, hob->data);
+    if (err != 0) {
+        // pthread_create failed
+        return RXR_FALSE;
+    }
+
+    // Wait up to 5 seconds for wc->lock_signaled == 1
+    struct timespec ts;
+    clock_gettime(CLOCK_REALTIME, &ts);
+    ts.tv_sec += 5;  // 5 second timeout
+
+    pthread_mutex_lock(&wc->lock_mutex);
+    trace("wait for lock");
+    while (!wc->lock_signaled) {
+        int res = pthread_cond_timedwait(&wc->lock_cond, &wc->lock_mutex, &ts);
+        if (res == ETIMEDOUT) {
+            pthread_mutex_unlock(&wc->lock_mutex);
+            // Optional: cancel/join thread here
+            return RXR_FALSE;
+        }
+    }
+    trace("unlock");
+    pthread_mutex_unlock(&wc->lock_mutex);
+
 #endif
 
     RXA_HANDLE(frm, 1)       = hob;
@@ -266,7 +310,7 @@ COMMAND cmd_eval(RXIFRM *frm, void *ctx) {
     char *str = ARG_String(2);
     if (!wc || !wc->w) return RXR_FALSE;
 
-    webview_dispatch(wc->w, safe_eval_cb, _strdup(str));
+    webview_dispatch(wc->w, safe_eval_cb, strdup(str));
 
     return RXR_UNSET;
 }
@@ -288,7 +332,7 @@ COMMAND cmd_set_size(RXIFRM *frm, void *ctx) {
 
     wc->width  = (int)RXA_PAIR(frm, 2).x;
     wc->height = (int)RXA_PAIR(frm, 2).y;
-    wc->hint   = RXA_INT32(frm,3);
+    wc->hint   = (webview_hint_t)RXA_INT32(frm,3);
 
     webview_dispatch(wc->w, set_size_cb, wc);
 
@@ -310,7 +354,7 @@ COMMAND cmd_navigate(RXIFRM *frm, void *ctx) {
     char *str = ARG_String(2);
     if (!wc || !wc->w) return RXR_FALSE;
 
-    webview_dispatch(wc->w, navigate_cb, _strdup(str));
+    webview_dispatch(wc->w, navigate_cb, strdup(str));
 
     return RXR_UNSET;
 }
@@ -320,7 +364,7 @@ COMMAND cmd_init(RXIFRM *frm, void *ctx) {
     char *str = ARG_String(2);
     if (!wc || !wc->w) return RXR_FALSE;
 
-    webview_dispatch(wc->w, init_cb, _strdup(str));
+    webview_dispatch(wc->w, init_cb, strdup(str));
 
     return RXR_UNSET;
 }
@@ -331,8 +375,14 @@ COMMAND cmd_close(RXIFRM *frm, void *ctx) {
 
     webview_dispatch(wc->w, terminate_cb, NULL);  // Dispatch terminate
 
+#ifdef _WIN32
     DWORD wait_res = WaitForSingleObject((HANDLE)wc->thread, 5000);  // 5s timeout
     CloseHandle((HANDLE)wc->thread);
+#else
+    pthread_join(wc->thread, NULL);
+    pthread_mutex_destroy(&wc->lock_mutex);
+    pthread_cond_destroy(&wc->lock_cond);
+#endif
     wc->thread = 0;
 
     return RXR_TRUE;

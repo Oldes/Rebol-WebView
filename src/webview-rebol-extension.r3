@@ -180,11 +180,20 @@ foreach line split reb-code lf [
 header: {$logo
 
 #include "rebol-extension.h"
+#define WEBVIEW_HEADER
+#ifdef _WIN32
 #include "webview.h"
+#else
+#include "webview/webview.h"
+#endif
 #include <stddef.h>
 
 #ifdef _WIN32
 #include <windows.h>
+#else
+#include <pthread.h>
+#include <time.h>
+#include <errno.h>  // ETIMEDOUT, EINVAL, etc.
 #endif
 
 #define SERIES_TEXT(s)   ((char*)SERIES_DATA(s))
@@ -196,13 +205,20 @@ header: {$logo
 #define MIN_REBOL_VERSION VERSION(MIN_REBOL_VER, MIN_REBOL_REV, MIN_REBOL_UPD)
 
 typedef struct reb_webview_context {
-	uintptr_t thread;
 	webview_t w;
 	int debug;
-	void *lock;
 	int width;  // initial window width
 	int height; // initial window height
-	int hint;   // new size hints
+	webview_hint_t hint;   // new size hints
+#ifdef _WIN32
+	uintptr_t thread;
+	void *lock;
+#else
+    pthread_t thread;
+    pthread_mutex_t lock_mutex;
+    pthread_cond_t  lock_cond;
+    int             lock_signaled;  // 0 = not ready, 1 = ready
+#endif
 } reb_webview_context;
 
 extern REBCNT Handle_WebViewHandle;

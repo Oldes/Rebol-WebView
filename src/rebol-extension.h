@@ -54,6 +54,11 @@
 #ifndef REB_C_H
 #define REB_C_H
 
+#ifndef REBOL_EXTENSION_H_STDINT
+#define REBOL_EXTENSION_H_STDINT
+#include <stdint.h>
+#endif
+
 #ifndef FALSE
 #define FALSE 0
 #define TRUE (!0)
@@ -3597,7 +3602,7 @@ typedef struct rebol_ext_api {
 #define RXIEXT __declspec(dllexport)
 #endif
 #else
-#define RXIEXT extern
+#define RXIEXT extern "C"
 #endif
 
 RXIEXT const char *RX_Init(int opts, RL_LIB *lib);

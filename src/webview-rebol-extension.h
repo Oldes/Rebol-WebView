@@ -11,11 +11,20 @@
 
 
 #include "rebol-extension.h"
+#define WEBVIEW_HEADER
+#ifdef _WIN32
 #include "webview.h"
+#else
+#include "webview/webview.h"
+#endif
 #include <stddef.h>
 
 #ifdef _WIN32
 #include <windows.h>
+#else
+#include <pthread.h>
+#include <time.h>
+#include <errno.h>  // ETIMEDOUT, EINVAL, etc.
 #endif
 
 #define SERIES_TEXT(s)   ((char*)SERIES_DATA(s))
@@ -27,13 +36,20 @@
 #define MIN_REBOL_VERSION VERSION(MIN_REBOL_VER, MIN_REBOL_REV, MIN_REBOL_UPD)
 
 typedef struct reb_webview_context {
-	uintptr_t thread;
 	webview_t w;
 	int debug;
-	void *lock;
 	int width;  // initial window width
 	int height; // initial window height
-	int hint;   // new size hints
+	webview_hint_t hint;   // new size hints
+#ifdef _WIN32
+	uintptr_t thread;
+	void *lock;
+#else
+    pthread_t thread;
+    pthread_mutex_t lock_mutex;
+    pthread_cond_t  lock_cond;
+    int             lock_signaled;  // 0 = not ready, 1 = ready
+#endif
 } reb_webview_context;
 
 extern REBCNT Handle_WebViewHandle;
@@ -75,7 +91,7 @@ enum ma_type_words {W_TYPE_0
 typedef int (*MyCommandPointer)(RXIFRM *frm, void *ctx);
 
 #define MINIAUDIO_EXT_INIT_CODE \
-	"REBOL [Title: \"Rebol WebView Extension\" Name: webview Type: module Version: 0.1.0 Needs: 3.20.0 Author: Oldes Date: 7-Jan-2026/12:57:14 License: MIT Url: https://github.com/Oldes/Rebol-WebView]\n"\
+	"REBOL [Title: \"Rebol WebView Extension\" Name: webview Type: module Version: 0.1.0 Needs: 3.20.0 Author: Oldes Date: 12-Jan-2026/9:18:21 License: MIT Url: https://github.com/Oldes/Rebol-WebView]\n"\
 	"init-words: command [args [block!] type [block!]]\n"\
 	"version: command [\"Get the library's version information\"]\n"\
 	"create: command [\"Create a new WebView handle\" /debug \"Enable developer tools if supported by the backend\"]\n"\

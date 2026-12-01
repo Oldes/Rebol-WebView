@@ -11,7 +11,7 @@ compiler: clang
 arch:     x64
 optimize: 2
 
-;define: USE_TRACES
+define: USE_TRACES
 
 ;- options common for all Rebol extensions ----------------------
 #if Windows? [
@@ -73,12 +73,66 @@ webview-libraries: [
 			%build-cmake/core/Release/ %webview_static
 		]
 	]
+	#if Linux? [
+		libraries: [
+			%build-cmake/core/ ":libwebview.a" ;%webview
+		]
+		define: WEBVIEW_STATIC
+		cflags: "-mfpmath=sse -msse -msse2 -pthread "
+		;flags: "-static-libstdc++ -static-libgcc"
+		cflags: -lstdc++
+		compiler: g++
+		lflags: "-Wl,--export-dynamic"
+		cflags: "-mfpmath=sse -msse -msse2 -pthread -MD -MT -MF"
+		includes: [
+			%/usr/include/gtk-4.0
+			%/usr/include/pango-1.0 
+			%/usr/include/glib-2.0 
+			%/usr/lib/x86_64-linux-gnu/glib-2.0/include 
+			%/usr/include/harfbuzz 
+			%/usr/include/freetype2 
+			%/usr/include/libpng16 
+			%/usr/include/libmount 
+			%/usr/include/blkid
+			%/usr/include/fribidi 
+			%/usr/include/cairo 
+			%/usr/include/pixman-1 
+			%/usr/include/gdk-pixbuf-2.0 
+			%/usr/include/x86_64-linux-gnu 
+			%/usr/local/include 
+			%/usr/local/include/webp 
+			%/usr/include/graphene-1.0 
+			%/usr/lib/x86_64-linux-gnu/graphene-1.0/include 
+			%/usr/include/webkitgtk-6.0 
+			%/usr/include/libsoup-3.0
+			%/usr/include/sysprof-4 
+		]
+		libraries: [
+			%webkitgtk-6.0
+			%soup-3.0
+			%gmodule-2.0
+			%javascriptcoregtk-6.0
+			%gtk-4
+			%pangocairo-1.0
+			%pango-1.0
+			%harfbuzz
+			%gdk_pixbuf-2.0
+			%cairo-gobject
+			%cairo
+			%graphene-1.0
+			%gio-2.0
+			%gobject-2.0
+			%glib-2.0
+			%dl
+		]
+	]
 ]
 
 r3-extension: [
 	flags:  shared
 	source: %src/
 	include: %build-cmake/core/amalgamation/
+	include: %webview/core/include/
 	strip:  off
 
 	files: only [
@@ -107,14 +161,18 @@ r3-extension: [
 eggs: [
 	"Make WebView library (cmake)" [
 		name: %build-cmake
-		cmd   %build-cmake "cmake ../webview/ -DCMAKE_BUILD_TYPE=Release -DWEBVIEW_BUILD_DOCS=OFF -DWEBVIEW_BUILD_TESTS=OFF -DWEBVIEW_BUILD_EXAMPLES=OFF -DWEBVIEW_INSTALL_TARGETS=ON"
+		cmd   %build-cmake "cmake ../webview/ -DCMAKE_VERBOSE_MAKEFILE=ON -DCMAKE_BUILD_TYPE=Release -DWEBVIEW_BUILD_DOCS=OFF -DWEBVIEW_BUILD_TESTS=OFF -DWEBVIEW_BUILD_EXAMPLES=ON -DWEBVIEW_INSTALL_TARGETS=ON"
 		cmd   %build-cmake {cmake --build . --config release -j 8}
 	]
 	"Basic test" [
 		name: %basic
 		file: %src/bind.c
-		include: %build-cmake/core/amalgamation/
-		flag: -mwindows
+		#either Windows? [
+			include: %build-cmake/core/amalgamation/
+			flag: -mwindows
+		][
+			include: %webview/core/include/
+		]
 		:webview-libraries
 	]
 ;@@ TODO - Rebol extensions
@@ -140,19 +198,22 @@ eggs: [
 ;			:target-arm64
 ;		]
 ;	]
-;	#if Linux? [
-;		"Rebol WebView extension:linux_x64" [
-;			name: %webview-linux-x64
-;			:target-x64
-;		]
-;		"Rebol WebView extension: linux_arm64" [
-;			name: %webview-linux-arm64
-;			:target-arm64
-;		]
-;		"Rebol WebView extension: linux_armv7" [
-;			name: %webview-linux-armv7
-;			:target-armv7
-;		]
-;	]
+	#if Linux? [
+		"Rebol WebView extension:linux_x64" [
+			name: %webview-linux-x64
+			:target-x64
+			:r3-extension
+		]
+		"Rebol WebView extension: linux_arm64" [
+			name: %webview-linux-arm64
+			:target-arm64
+			:r3-extension
+		]
+		"Rebol WebView extension: linux_armv7" [
+			name: %webview-linux-armv7
+			:target-armv7
+			:r3-extension
+		]
+	]
 ]
 

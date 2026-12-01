@@ -9,7 +9,13 @@
 // Rebol/WebView extension
 // =============================================================================
 
+#define WEBVIEW_HEADER
 #include "webview-rebol-extension.h"
+#ifdef _WIN32
+#include "webview.h"
+#else
+#include "webview/webview.h"
+#endif
 
 RL_LIB *RL; // Link back to reb-lib from embedded extensions
 
