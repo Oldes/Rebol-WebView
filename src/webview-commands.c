@@ -110,10 +110,12 @@ int WebViewHandle_free(void* hndl) {
     if (ctx->w) {
         webview_dispatch(ctx->w, terminate_cb, NULL);  // Dispatch terminate
 #ifdef _WIN32
-        DWORD wait_res = WaitForSingleObject((HANDLE)ctx->thread, 5000);  // 5s timeout
+        WaitForSingleObject((HANDLE)ctx->thread, 5000);  // 5s timeout
         CloseHandle((HANDLE)ctx->thread);
 #else
-    //TODO: Posix!
+        pthread_join(ctx->thread, NULL);
+        pthread_mutex_destroy(&ctx->lock_mutex);
+        pthread_cond_destroy(&ctx->lock_cond);
 #endif
         ctx->thread = 0;
     }
