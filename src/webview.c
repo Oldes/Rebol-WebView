@@ -18,6 +18,9 @@
 
 #include "gen-webview.h"
 #include "webview-ext.h"
+#include "webview-pump.h"   // WebView_Register_Device
+
+#include <stdio.h>
 
 #ifdef REB_EXT
 // Standalone builds are their own binary and must supply the storage.
@@ -50,7 +53,10 @@ int Webview_Init(void) {
 		return FALSE;
 	}
 
-	WebView_Register_Device();
+	// Not fatal: the windows still work through `poll-events`, only WAIT
+	// will not pump them (and `event-port` stays none).
+	if (!WebView_Register_Device())
+		fprintf(stderr, "WebView: failed to register the device - WAIT will not pump the windows!\n");
 	return TRUE;
 }
 
