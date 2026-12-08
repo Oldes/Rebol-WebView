@@ -50,6 +50,19 @@ unless all [
 ]
 print-hline
 
+;-----------------------------------------------------------------------
+print as-yellow "More windows than the initial capacity of the window list (8)."
+wins: copy []
+unless all [
+    loop 9 [append wins webview/create]
+    parse wins [9 handle!]
+    9 = length? collect [foreach w wins [if webview/close w [keep w]]]
+][
+    print as-red "Failed to open and close 9 windows!"
+    ++ errors
+]
+print-hline
+
 w: webview/create
 webview/set-html w "<h1 style='color:red'>hello</h1>"
 

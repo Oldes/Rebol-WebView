@@ -21,6 +21,8 @@
 #include "webview-ext.h"
 #include "webview-pump.h"
 
+#include <stdlib.h>   // realloc - <windows.h> does not declare it
+
 // Windows opened by this backend, so the pump can notice the ones the user
 // closed (there is no close callback to hook, and webview's own handler
 // only destroys the window).
