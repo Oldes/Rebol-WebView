@@ -32,7 +32,6 @@ if all [not CI?  modules-dir: get-env 'REBOL_MODULES_DIR][
 ]
 
 webview: import 'webview
-         import 'httpd
 
 print ["Native WebView version:" webview/version]
 
@@ -50,6 +49,16 @@ unless all [
 ]
 print-hline
 
+;; The window tests need a display. A Linux runner may have none: creating
+;; a window then fails (or WebKitGTK hangs), which says nothing about us.
+no-display?: all [
+    system/platform = 'Linux
+    none? get-env "DISPLAY"
+    none? get-env "WAYLAND_DISPLAY"
+]
+either no-display? [
+    print as-yellow "No display - skipping the window tests."
+][
 ;-----------------------------------------------------------------------
 print as-yellow "More windows than the initial capacity of the window list (8)."
 wins: copy []
@@ -95,77 +104,27 @@ unless all [
 ]
 print-hline
 
-w: webview/create
-webview/set-html w "<h1 style='color:red'>hello</h1>"
-
-;; Create two WebView windows (running in its own threads)
-w1: webview/create
-w2: webview/create
-
-webview/set-title w1 "Rebol function dictionary."
-webview/set-title w2 next "Hello from Rebol!"
-
-;; Navigate to a web page in the first window
-webview/navigate w1 https://rebol.tech/docs/functions.html
-
-;; Set HTML content in the second window
-webview/set-html w2 {<font color=red>Hello from Rebol!</font>}
-
-;; Set size of the window
-webview/set-size w2 600x200 3 ;; 3 = fixed size
-
-;; Work in Rebol as needed...
-wait 1
-
-;; Evaluate JavaScript code
-webview/eval w2 "alert('hello');"
-
-wait 30
-
-;; Close the window using close command
-webview/close w1
-
-;; Or close releasing the window handle
-release w2
-
 ;-----------------------------------------------------------------------
+print as-yellow "Window commands accept their arguments and refuse a closed window."
+unless all [
+    handle? w: webview/create
+    unset? webview/set-title w "Rebol/WebView test"
+    unset? webview/set-title w next "xHello from Rebol!"  ;; not at the head
+    unset? webview/set-html  w "<h1 style='color:red'>hello</h1>"
+    unset? webview/set-size  w 600x200 3                  ;; 3 = fixed size
+    unset? webview/init      w "window.rebol = true;"
+    unset? webview/eval      w "document.title = 'evaluated';"
+    unset? webview/navigate  w "data:text/html,<p>navigated</p>"
+    (wait 0.1 true)
+    webview/close w
+    not webview/set-title w "closed"
+][
+    print as-red "A window command failed!"
+    ++ errors
+]
 print-hline
+] ;; either no-display?
+
 prin as-yellow "TEST RESULT: "
 print either errors == 0 [as-green "OK"][as-red "FAILED!"]
 quit/return errors
-window: webview/create
-;webview/set-title window "Hello from Rebol!"
-
-serve-http/no-wait 8888
-webview/navigate window http://localhost:8888
-wait 1000
-
-
-
-
-
-
-
-
-
-
-
-
-quit
-webview/set-html w {
-<div style="color:#ff000">
-  <button id="increment">+</button>
-  <button id="decrement">−</button>
-  <span>Counter: <span id="counterResult">0</span></span>
-</div>
-}
-;webview/navigate w https://gasiulis.name/parallel-rasterization-on-cpu/demo/
-wait 2
-;webview/close w
-probe w2: webview/create/debug
-;webview/eval w "alert('hello');"
-webview/eval w2 "window.hello();"
-wait 500
-webview/close w
-print "done"
-
