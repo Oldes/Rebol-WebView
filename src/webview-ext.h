@@ -10,14 +10,9 @@
 #define WEBVIEW_EXT_H
 
 #define WEBVIEW_HEADER
-#ifdef _WIN32
-#include "webview.h"
-#include <windows.h>
-#else
 #include "webview/webview.h"
-#include <pthread.h>
-#include <time.h>
-#include <errno.h>  // ETIMEDOUT, EINVAL, etc.
+#ifdef _WIN32
+#include <windows.h>
 #endif
 #include <stddef.h>
 
@@ -34,10 +29,6 @@ typedef struct reb_webview_context {
     void             *close_obs; // macOS: NSNotificationCenter observer (else unused)
     int               width, height;
     webview_hint_t    hint;
-#ifdef _WIN32
-	uintptr_t thread;
-	void *lock;
-#endif
 } reb_webview_context;
 
 // Handle callbacks (named after the handle type)
