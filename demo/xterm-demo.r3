@@ -2,14 +2,11 @@ Rebol [
 	Title:   "Rebol/WebView - Rebol console in xterm.js"
 	Needs:   3.22.5
 	Purpose: {
-		A terminal (xterm.js) in a WebView window, evaluating each entered
-		line in Rebol. `show` displays an image in it, e.g. one drawn
-		with the Blend2D or AGG extension. Shows the JS -> Rebol binding: the page calls
-		`rebol(line)` and Rebol answers with `reply`.
-
-		While a line is evaluated, `system/ports/output` and
-		`system/ports/input` are a port writing into the terminal, so
-		`print` output appears there and `ask`/`input` read from it.
+		The Rebol REPL running in a terminal (xterm.js) in a WebView window.
+		`system/ports/input` and `system/ports/output` are a port of the
+		terminal: the REPL's line editor `take`s keys from it and writes
+		to it, `print` output goes to it. `show` displays an image in it,
+		e.g. one drawn with the Blend2D or AGG extension.
 	}
 	Note: {
 		xterm.js is bundled in %xterm/ and inlined into the page, so the
@@ -113,7 +110,7 @@ page: {<!doctype html>
 	// Ctrl (Cmd on macOS) with +, - or 0 changes the font size.
 	term.attachCustomKeyEventHandler(e => {
 		if (e.type !== 'keydown' || !(e.ctrlKey || e.metaKey)) return true;
-		// Not handled by xterm (which would send ^V and ^C), so the browser
+		// Not handled by xterm (which would send Ctrl+V and Ctrl+C), so the browser
 		// pastes - the text comes to onData - or copies the selection.
 		const key = e.key.toLowerCase();
 		if (key === 'v') return false;
@@ -138,100 +135,27 @@ page: {<!doctype html>
 	// Back to typing after using the menu.
 	menu.addEventListener('mouseup', () => setTimeout(() => term.focus()));
 
-	const prompt = () => term.write('\r\n\x1b[32m>> \x1b[0m');
-	const history = [];
-	let line = '', pos = 0, busy = false, reading = false;
-
-	// Replaces the edited text (from the cursor's start of it) - it may
-	// follow a prompt of any length, ours or one written by `ask`.
-	// Only the part after the unchanged start is redrawn, in one write,
-	// so typing at the end of the line just writes the typed text.
-	const edit = (text, at) => {
-		let same = 0, s = '';
-		while (same < pos && same < text.length && line[same] === text[same]) same++;
-		if (pos > same) s += '\x1b[' + (pos - same) + 'D';
-		s += text.slice(same) + '\x1b[K';
-		const back = text.length - at;
-		if (back > 0) s += '\x1b[' + back + 'D';
-		term.write(s);
-		line = text; pos = at;
-	};
-
-	// Called by Rebol: output of `print` and others, and `ask` prompts.
+	// Called by Rebol: everything written to the terminal port.
 	window.out = s => term.write(s.replace(/\r?\n/g, '\r\n'));
-	// Called by Rebol when `input` (or `ask`) waits for a line.
-	window.startInput = () => { reading = true; line = ''; pos = 0; };
-	const endInput = value => {
-		reading = false; line = ''; pos = 0;
-		input(value);                              // to Rebol's `read`
+
+	// Keys go to Rebol, where the REPL's line editor takes them from the
+	// terminal port: a char as a string, a special key as [name, modifiers]
+	// with 1 shift, 2 alt, 4 control (that is xterm's code minus one).
+	const special = {A: 'up', B: 'down', C: 'right', D: 'left', H: 'home', F: 'end'};
+	const tilde = {'2': 'insert', '3': 'delete', '5': 'page-up', '6': 'page-down'};
+	const toKeys = data => {
+		let m;
+		if (data === '\x1b[Z') return [['backtab', 1]];
+		if ((m = /^^\x1b[\[O](?:1;(\d))?([ABCDHF])$/.exec(data)))
+			return [[special[m[2]], m[1] ? m[1] - 1 : 0]];
+		if ((m = /^^\x1b\[(\d)(?:;(\d))?~$/.exec(data)))
+			return tilde[m[1]] ? [[tilde[m[1]], m[2] ? m[2] - 1 : 0]] : [];
+		if (data.length > 1 && data[0] === '\x1b') return [];  // not used
+		return Array.from(data);                    // chars, also pasted text
 	};
-
-	term.writeln('Rebol ' + 'console in xterm.js (Enter evaluates, Up/Down: history)');
-	term.writeln('Try: show make image! [64x64 200.0.0]');
-	term.write('\x1b[32m>> \x1b[0m');
-
-	// Evaluates code entered at the prompt.
-	const run = code => {
-		busy = true;
-		rebol(code)
-			.then(res => { if (res) out(res); })
-			.catch(err => term.write('\x1b[31m' + err + '\x1b[0m'))
-			.finally(() => { busy = false; prompt(); });
-	};
-
 	term.onData(data => {
-		if (busy && !reading) return;
-		// Pasted text with line breaks (xterm makes them CR): at the prompt
-		// it is evaluated as a whole, as if entered; `input` takes the
-		// first line only.
-		if (data.length > 1 && data.includes('\r')) {
-			const lines = (line.slice(0, pos) + data + line.slice(pos)).split('\r');
-			if (reading) {
-				line = lines[0];
-				term.write('\r\n');
-				endInput(lines[0]);
-				return;
-			}
-			while (lines.length > 1 && !lines[lines.length - 1].trim()) lines.pop();
-			edit(lines[0], lines[0].length);
-			for (const more of lines.slice(1)) term.write('\r\n\x1b[32m.. \x1b[0m' + more);
-			term.write('\r\n');
-			line = ''; pos = 0;
-			run(lines.join('\n'));               // not kept in the one-line history
-			return;
-		}
-		if (reading && data === '\r') {            // Enter: a line for `input`
-			const text = line;
-			term.write('\r\n');
-			endInput(text);
-		} else if (reading && data === '\x03') {   // Ctrl+C: `input` gets none
-			term.write('^^C\r\n');
-			endInput(null);
-		} else if (data === '\r') {                // Enter
-			const code = line;
-			line = ''; pos = 0;
-			term.write('\r\n');
-			if (!code.trim()) { term.write('\x1b[32m>> \x1b[0m'); return; }
-			history.push(code);
-			history.at = history.length;
-			run(code);
-		} else if (data === '\x7f') {              // Backspace
-			if (pos > 0) edit(line.slice(0, pos - 1) + line.slice(pos), pos - 1);
-		} else if (data === '\x1b[D') {            // Left
-			if (pos > 0) { pos--; term.write(data); }
-		} else if (data === '\x1b[C') {            // Right
-			if (pos < line.length) { pos++; term.write(data); }
-		} else if (data === '\x1b[A' || data === '\x1b[B') {   // Up, Down
-			if (reading || !history.length) return;
-			history.at = Math.max(0, Math.min(history.length,
-				(history.at ?? history.length) + (data === '\x1b[A' ? -1 : 1)));
-			const text = history[history.at] || '';
-			edit(text, text.length);
-		} else if (data === '\x03') {              // Ctrl+C
-			line = ''; pos = 0; term.write('^^C'); prompt();
-		} else if (data >= ' ') {                  // printable (also one pasted line)
-			edit(line.slice(0, pos) + data + line.slice(pos), pos + data.length);
-		}
+		const k = toKeys(data);
+		if (k.length) keys(k);
 	});
 	term.focus();
 </script>
@@ -247,9 +171,25 @@ page: reword page reduce [
 	'image read/string dir/xterm/addon-image.js
 ]
 
-;; The terminal as a port: `write` shows text in it, `read` waits for
-;; a line typed in it. It is `system/ports/output` and `system/ports/input`
-;; while a line is evaluated.
+;; Keys from the page, waiting to be taken by the REPL.
+key-queue: copy []
+cols: rows: 0                          ;; the terminal size, from the page
+
+;; Handles calls from the page (and keeps the window alive).
+pump: does [
+	webview/poll-events
+	foreach [name id args] take/all w/calls [
+		switch name [
+			"keys"     [append key-queue first load-json args]
+			"termSize" [set [cols rows] load-json args]
+		]
+		webview/reply w id "null"
+	]
+]
+wake: either port? p: webview/event-port [reduce [p 0.05]][0.05]
+
+;; The terminal as a port. Inside the actor, `take`, `read`, `write`
+;; and `query` are the actor's own functions.
 sys/make-scheme [
 	title: "Terminal in the demo window"
 	name:  'xterm
@@ -264,27 +204,45 @@ sys/make-scheme [
 			]
 		]
 		write: func [port data][
-			webview/eval w ajoin ["out(" to-json to string! data ");"]
+			unless w/closed [
+				webview/eval w ajoin ["out(" to-json to string! data ");"]
+			]
 			port
 		]
+		;; One key, for `read-key`: a char or a key word, with
+		;; system/state/control?, shift? and alt? set.
+		take: function [port][
+			while [empty? key-queue][
+				pump
+				if w/closed [return #"^C"]    ;; ends the REPL
+				if empty? key-queue [wait wake]
+			]
+			key: first key-queue
+			remove key-queue
+			mods: 0
+			if block? key  [mods: key/2  key: to word! key/1]
+			if string? key [key: first key]
+			system/state/shift?:   0 < (mods and 1)
+			system/state/alt?:     0 < (mods and 2)
+			system/state/control?: 0 < (mods and 4)
+			key
+		]
+		;; One line, for `input` and `ask`, edited with Backspace only.
 		read: function [port][
-			webview/eval w "startInput();"
-			wake: either port? p: webview/event-port [reduce [p 0.05]][0.05]
+			line: copy ""
 			forever [
-				;; Keeps the windows alive; a close is seen by `do-events`
-				;; through `w/closed` once the evaluation is over.
-				webview/poll-events
-				if w/closed [return none]
-				calls: w/calls
-				while [not tail? calls][
-					either calls/1 = "input" [
-						line: first load-json calls/3   ;; none for Ctrl+C
-						webview/reply w calls/2 "null"
-						remove/part calls 3
-						return line
-					][	calls: skip calls 3 ]
+				key: take port
+				case [
+					find [#"^M" #"^/"] key [write port "^/"  return line]
+					any [none? key  key = #"^C"] [write port "^/"  return none]
+					find [backspace #"^H" #"^(7F)"] key [
+						unless empty? line [
+							remove back tail line
+							write port "^H ^H"
+						]
+					]
+					all [char? key  key >= #" "] [append line key  write port key]
 				]
-				wait wake
 			]
 		]
 	]
@@ -309,43 +267,25 @@ show: function [
 	]
 ]
 
-;; Evaluates one line and returns what the console would show.
-evaluate: function [code [string!]][
-	out-port: system/ports/output
-	in-port:  system/ports/input
-	system/ports/output: system/ports/input: terminal
-	set/any 'result try [do code]       ;; `print` and others return unset
-	system/ports/output: out-port
-	system/ports/input:  in-port
-	case [
-		error? :result [form :result]
-		unset? :result [""]
-		'else [ajoin ["== " mold/part :result 10000]]
-	]
-]
-
 w: webview/create
 webview/set-title w "Rebol console"
 webview/set-size  w 800x500 0
-webview/bind      w "rebol"
-webview/bind      w "input"
+webview/bind      w "keys"
 webview/bind      w "termSize"
-cols: 80  rows: 24                      ;; updated by the page
 webview/set-html  w page
 terminal: open xterm://
 
-webview/do-events w func [event][
-	if event/type = 'custom [
-		foreach [name id args] take/all w/calls [
-			switch name [
-				"rebol" [
-					webview/reply w id to-json evaluate first load-json args
-				]
-				"termSize" [
-					set [cols rows] load-json args
-					webview/reply w id "null"
-				]
-			]
-		]
-	]
+;; Wait for the page: it reports the terminal size once it is ready.
+while [zero? cols][
+	pump
+	if w/closed [quit]
+	wait wake
 ]
+
+console-port: system/ports/input
+system/ports/output: system/ports/input: terminal
+print "Rebol console in xterm.js. Try: show make image! [64x64 200.0.0]"
+rebol-console                          ;; the REPL, until quit or the window closes
+system/ports/output: system/ports/input: console-port
+unless w/closed [webview/close w]
+quit
