@@ -8,4 +8,5 @@
 !/README.md
 !/LICENSE
 !*.r3
+!/demo
 /src/gen-*
