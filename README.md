@@ -2,7 +2,7 @@
 
 # Rebol/WebView
 
-[WebView](https://github.com/webview/webview) extension for [Rebol3](https://github.com/Oldes/Rebol3) (version 3.20.0+). Embeds native WebView controls (Windows WebView2, macOS WKWebView, Linux WebKitGTK) into Rebol, enabling HTML/JS/CSS rendering and bi-directional interaction in separate threads. Supports window creation, navigation, HTML/JS evaluation, title and size setting, and handle management.
+[WebView](https://github.com/webview/webview) extension for [Rebol3](https://github.com/Oldes/Rebol3) (version 3.22.5+). Embeds native WebView windows (Windows WebView2, macOS WKWebView, Linux WebKitGTK) into Rebol, enabling HTML/JS/CSS rendering and interaction with Rebol. Supports window creation, navigation, HTML/JS evaluation, title and size setting, and window events.
 
 Currently a work in progress on Linux/macOS support.
 
@@ -11,7 +11,7 @@ Currently a work in progress on Linux/macOS support.
 ```rebol
 webview: import webview
 
-;; Create two WebView windows (each running in its own thread)
+;; Create two WebView windows
 w1: webview/create
 w2: webview/create
 
@@ -28,19 +28,40 @@ webview/set-html w2 {<font color="red">Hello from Rebol!</font>}
 ;; Set size of the window
 webview/set-size w2 600x200 3 ;; 3 = fixed size
 
-;; Work in Rebol as needed...
-wait 1
-
 ;; Evaluate JavaScript code
 webview/eval w2 "alert('Hello from JavaScript!');"
-wait 10
+
+;; Handle events until the second window is closed
+webview/do-events w2 func [event][
+    print ["event:" event/type]
+]
 
 ;; Close the first window
 webview/close w1
-
-;; Or close by releasing the window handle
-release w2
 ```
+
+## Windows and events
+
+All windows live on the interpreter's own thread. Their native event loop is
+pumped while the script is in `wait` (or calls `poll-events`), so a script which
+never waits will not see its windows respond.
+
+* When the user closes a window, a `close` event is queued. Its `source` is the
+  window's handle. Events are collected with `poll-events`, which returns a
+  block of `event!` values; `do-events` loops over them for one window.
+* `webview/event-port` wakes a `wait` as soon as an event is queued, so a loop
+  of your own can sleep until something happens:
+  ```rebol
+  forever [
+      foreach evt webview/poll-events [print [evt/type mold evt/source]]
+      if w1/closed [break]
+      wait [webview/event-port 1]
+  ]
+  ```
+* `w/closed` is `true` once the window is closed - by the user, by `close`, or
+  when its handle was released. Closing a window from the script queues no event.
+* Releasing a handle (or losing the last reference to it) closes its window;
+  the native window is destroyed at the next `wait`.
 
 ## Extension commands:
 

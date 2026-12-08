@@ -7,8 +7,9 @@ REBOL [
 	License: MIT
 	Url:     https://github.com/Oldes/Rebol-WebView
 	Purpose: {
-		Native WebView windows (WebView2 / WebKitGTK / WKWebView), each
-		running in its own thread, driven from Rebol.
+		Native WebView windows (WebView2 / WebKitGTK / WKWebView) driven
+		from Rebol. The windows live on the interpreter's thread and are
+		pumped while the script is in WAIT.
 	}
 ]
 
