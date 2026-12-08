@@ -139,7 +139,8 @@ page: {<!doctype html>
 	window.out = s => term.write(s.replace(/\r?\n/g, '\r\n'));
 
 	// Keys go to Rebol, where the REPL's line editor takes them from the
-	// terminal port: a char as a string, a special key as [name, modifiers]
+	// terminal port: a char as its code (load-json rejects some control
+	// chars in strings, like DEL), a special key as [name, modifiers]
 	// with 1 shift, 2 alt, 4 control (that is xterm's code minus one).
 	const special = {A: 'up', B: 'down', C: 'right', D: 'left', H: 'home', F: 'end'};
 	const tilde = {'2': 'insert', '3': 'delete', '5': 'page-up', '6': 'page-down'};
@@ -151,7 +152,7 @@ page: {<!doctype html>
 		if ((m = /^^\x1b\[(\d)(?:;(\d))?~$/.exec(data)))
 			return tilde[m[1]] ? [[tilde[m[1]], m[2] ? m[2] - 1 : 0]] : [];
 		if (data.length > 1 && data[0] === '\x1b') return [];  // not used
-		return Array.from(data);                    // chars, also pasted text
+		return Array.from(data, c => c.codePointAt(0));  // chars, also pasted text
 	};
 	term.onData(data => {
 		const k = toKeys(data);
@@ -221,7 +222,7 @@ sys/make-scheme [
 			remove key-queue
 			mods: 0
 			if block? key  [mods: key/2  key: to word! key/1]
-			if string? key [key: first key]
+			if integer? key [key: to char! key]
 			system/state/shift?:   0 < (mods and 1)
 			system/state/alt?:     0 < (mods and 2)
 			system/state/control?: 0 < (mods and 4)
