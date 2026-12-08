@@ -109,7 +109,6 @@ Pumps the native event loop and returns a block of event! values
 
 ```rebol
 ;Refinement       Gets                Sets                          Description
-/resources        block!              none                          "example.."
 /closed           logic!              none                          "True once the window is closed - by the user or the script"
 ```
 

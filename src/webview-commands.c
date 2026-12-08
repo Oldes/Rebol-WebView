@@ -123,11 +123,6 @@ int WebViewHandle_get_path(REBHOB *hob, REBCNT word, REBCNT *type, RXIARG *arg) 
         *type = RXT_LOGIC;
         arg->int32a = (!wc || wc->closed);   // no context: released
         break;
-    case W_WEBVIEW_ARG_RESOURCES:
-        *type = RXT_BLOCK;
-        arg->series = hob->series;
-        arg->index = 0;
-        break;
     default:
         return PE_BAD_SELECT;
     }

@@ -34,7 +34,6 @@ handles: [
 	webview-handle: [
 		"WebView handle"
 		;NAME        GET      SET    DESCRIPTION
-		resources    block!   none   "example.."
 		closed       logic!   none   "True once the window is closed - by the user or the script"
 	]
 ]
