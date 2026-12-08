@@ -69,6 +69,10 @@ int Webview_Init(void) {
 
 RXIEXT const char *RX_Init(int opts, RL_LIB *lib) {
 	REBYTE ver[8];
+	// The host's function table must be at least as long as ours, or a
+	// newer RL_ function would be called past its end. Checked before
+	// anything else - even RL_VERSION goes through the table.
+	if (!RL_LIB_OK(opts)) return 0;
 	RL = lib;
 	RL_VERSION(ver);
 	debug_print(
