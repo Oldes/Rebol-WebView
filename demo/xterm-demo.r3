@@ -175,6 +175,7 @@ page: reword page reduce [
 ;; Keys from the page, waiting to be taken by the REPL.
 key-queue: copy []
 cols: rows: 0                          ;; the terminal size, from the page
+echo?: true                            ;; off while `input/hide` reads
 
 ;; Handles calls from the page (and keeps the window alive).
 pump: does [
@@ -228,6 +229,11 @@ sys/make-scheme [
 			system/state/control?: 0 < (mods and 4)
 			key
 		]
+		;; `input/hide` turns the echo off: the input is then shown as `*`.
+		modify: func [port field value][
+			if field = 'echo [echo?: value]
+			value
+		]
 		;; One line, for `input` and `ask`, edited with Backspace only.
 		read: function [port][
 			line: copy ""
@@ -242,7 +248,10 @@ sys/make-scheme [
 							write port "^H ^H"
 						]
 					]
-					all [char? key  key >= #" "] [append line key  write port key]
+					all [char? key  key >= #" "] [
+						append line key
+						write port either echo? [key][#"*"]
+					]
 				]
 			]
 		]
