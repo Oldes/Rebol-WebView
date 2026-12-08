@@ -108,6 +108,9 @@ void WebView_Purge_Events(REBHOB *source) {
     for (n = 0; n < keep; n++) Queue[n] = kept[n];
     Tail = 0;
     Head = keep;
+    // Nothing left to deliver: the next event must ring the doorbell again,
+    // as no `poll-events` will come to drain (and so reset) this batch.
+    if (!keep) Rung = FALSE;
 }
 
 
