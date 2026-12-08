@@ -262,11 +262,6 @@ eggs: [
 			:target-arm64
 			:r3-extension
 		]
-		"Rebol WebView extension: linux_armv7" [
-			name: %webview-linux-armv7
-			:target-armv7
-			:r3-extension
-		]
 	]
 ]
 
