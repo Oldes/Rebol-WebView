@@ -3,7 +3,8 @@ Rebol [
 	Needs:   3.22.5
 	Purpose: {
 		A terminal (xterm.js) in a WebView window, evaluating each entered
-		line in Rebol. Shows the JS -> Rebol binding: the page calls
+		line in Rebol. `show` displays an image in it, e.g. one drawn
+		with the Blend2D or AGG extension. Shows the JS -> Rebol binding: the page calls
 		`rebol(line)` and Rebol answers with `reply`.
 
 		While a line is evaluated, `system/ports/output` and
@@ -25,24 +26,112 @@ page: {<!doctype html>
 <style>$css</style>
 <script>$xterm</script>
 <script>$fit</script>
+<script>$image</script>
 <style>
-	html, body { margin: 0; height: 100%; background: #1e1e1e; }
-	#term { height: 100%; padding: 4px; box-sizing: border-box; }
+	html { color-scheme: dark; }
+	/* no page scrollbars: only the terminal scrolls, and while it is
+	   refitted to a new font size it may be bigger than the window */
+	html, body { margin: 0; height: 100%; background: #000000; overflow: hidden; }
+	#term { height: 100%; padding: 4px; box-sizing: border-box; overflow: hidden; }
+
+	/* dark scrollbar: `scrollbar-color` for Chromium (WebView2),
+	   the pseudo-elements for WebKit (WebKitGTK, WKWebView) */
+	.xterm-viewport { scrollbar-color: #4a4a4a #000000; }
+	.xterm-viewport::-webkit-scrollbar { width: 10px; }
+	.xterm-viewport::-webkit-scrollbar-track { background: #000000; }
+	.xterm-viewport::-webkit-scrollbar-thumb { background: #4a4a4a; border-radius: 5px; }
+	.xterm-viewport::-webkit-scrollbar-thumb:hover { background: #666; }
+
+	/* settings menu in the top right corner, clear of the scrollbar */
+	#menu { position: fixed; top: 6px; right: 18px; z-index: 10;
+		font: 13px sans-serif; text-align: right; }
+	#menu button { background: #2d2d2d; color: #ccc; border: 1px solid #444;
+		border-radius: 4px; padding: 4px 10px; cursor: pointer; }
+	#menu button:hover { background: #3a3a3a; color: #fff; }
+	#menu-btn { opacity: 0.5; }
+	#menu-btn:hover, #menu.open #menu-btn { opacity: 1; }
+	#menu-items { display: none; margin-top: 4px; }
+	#menu.open #menu-items { display: flex; flex-direction: column; gap: 2px; }
+	#menu-items button { text-align: left; }
+	#menu-items span { float: right; margin-left: 16px; color: #888; }
 </style>
 </head>
 <body>
 <div id="term"></div>
+<div id="menu">
+	<button id="menu-btn" title="Settings">&#9776;</button>
+	<div id="menu-items">
+		<button data-act="bigger">Larger font <span>Ctrl +</span></button>
+		<button data-act="smaller">Smaller font <span>Ctrl &minus;</span></button>
+		<button data-act="reset">Default font size <span>Ctrl 0</span></button>
+	</div>
+</div>
 <script>
-	const term = new Terminal({cursorBlink: true, fontSize: 14,
-		theme: {background: '#1e1e1e'}});
+	// The font size is kept between runs, where the page may store it.
+	const defaultFontSize = 14;
+	let savedFontSize = 0;
+	try { savedFontSize = +localStorage.getItem('fontSize') || 0; } catch (e) {}
+
+	const term = new Terminal({cursorBlink: true,
+		fontSize: savedFontSize || defaultFontSize,
+		// the font Windows Terminal uses, then other good monospace fonts
+		fontFamily: '"Cascadia Mono", "Cascadia Code", Consolas, '
+			+ '"DejaVu Sans Mono", Menlo, "Liberation Mono", monospace',
+		theme: {   // Tango Dark, as in Windows Terminal
+			background: '#000000', foreground: '#D3D7CF',
+			cursor: '#FFFFFF', selectionBackground: '#FFFFFF40',
+			black:  '#000000', brightBlack:   '#555753',
+			red:    '#CC0000', brightRed:     '#EF2929',
+			green:  '#4E9A06', brightGreen:   '#8AE234',
+			yellow: '#C4A000', brightYellow:  '#FCE94F',
+			blue:   '#3465A4', brightBlue:    '#729FCF',
+			magenta:'#75507B', brightMagenta: '#AD7FA8',
+			cyan:   '#06989A', brightCyan:    '#34E2E2',
+			white:  '#D3D7CF', brightWhite:   '#EEEEEC'
+		}});
 	const fit = new FitAddon.FitAddon();
 	term.loadAddon(fit);
+	// inline images (iTerm's protocol), used by `show`
+	term.loadAddon(new ImageAddon.ImageAddon({sixelSupport: false}));
 	term.open(document.getElementById('term'));
 	// Rebol keeps the size, for `query` on the terminal port (used by `help`).
 	term.onResize(({cols, rows}) => termSize(cols, rows));
 	fit.fit();
 	termSize(term.cols, term.rows);
 	window.addEventListener('resize', () => fit.fit());
+
+	const setFontSize = size => {
+		size = Math.max(8, Math.min(32, size));
+		term.options.fontSize = size;
+		fit.fit();                                 // new cols/rows go to Rebol
+		try { localStorage.setItem('fontSize', size); } catch (e) {}
+	};
+	const fontAction = act => setFontSize(
+		act === 'bigger'  ? term.options.fontSize + 1 :
+		act === 'smaller' ? term.options.fontSize - 1 : defaultFontSize);
+
+	// Ctrl (Cmd on macOS) with +, - or 0 changes the font size.
+	term.attachCustomKeyEventHandler(e => {
+		if (e.type !== 'keydown' || !(e.ctrlKey || e.metaKey)) return true;
+		const act = {'+': 'bigger', '=': 'bigger', '-': 'smaller', '0': 'reset'}[e.key];
+		if (!act) return true;
+		e.preventDefault();                        // not the page zoom
+		fontAction(act);
+		return false;
+	});
+
+	const menu = document.getElementById('menu');
+	document.getElementById('menu-btn').onclick = () => menu.classList.toggle('open');
+	document.getElementById('menu-items').onclick = e => {
+		const item = e.target.closest('button');
+		if (item) fontAction(item.dataset.act);
+	};
+	// A click anywhere else closes the menu.
+	document.addEventListener('mousedown', e => {
+		if (!menu.contains(e.target)) menu.classList.remove('open');
+	});
+	// Back to typing after using the menu.
+	menu.addEventListener('mouseup', () => setTimeout(() => term.focus()));
 
 	const prompt = () => term.write('\r\n\x1b[32m>> \x1b[0m');
 	const history = [];
@@ -73,6 +162,7 @@ page: {<!doctype html>
 	};
 
 	term.writeln('Rebol ' + 'console in xterm.js (Enter evaluates, Up/Down: history)');
+	term.writeln('Try: show make image! [64x64 200.0.0]');
 	term.write('\x1b[32m>> \x1b[0m');
 
 	term.onData(data => {
@@ -126,6 +216,7 @@ page: reword page reduce [
 	'css   read/string dir/xterm/xterm.css
 	'xterm read/string dir/xterm/xterm.js
 	'fit   read/string dir/xterm/addon-fit.js
+	'image read/string dir/xterm/addon-image.js
 ]
 
 ;; The terminal as a port: `write` shows text in it, `read` waits for
@@ -168,6 +259,26 @@ sys/make-scheme [
 				wait wake
 			]
 		]
+	]
+]
+
+;; Shows an image in the terminal, using iTerm's inline image protocol:
+;; ESC ] 1337 ; File=inline=1;size=<bytes> : <base64> BEL
+;; It is plain output, so it works in any terminal which supports
+;; the protocol too (iTerm2, WezTerm...), not only in this window.
+show: function [
+	"Shows an image in the terminal"
+	image [image! file! url! binary!] "Image, or a PNG, JPEG or GIF file or data"
+][
+	data: case [
+		image?  image [encode 'png image]
+		binary? image [image]
+		'else         [read image]
+	]
+	;; the protocol accepts no line breaks inside the base64 data
+	prin ajoin [
+		"^[]1337;File=inline=1;size=" length? data ":"
+		trim/all enbase data 64 "^G"
 	]
 ]
 
