@@ -90,6 +90,7 @@ int WebView_Pump_Create(reb_webview_context *wc) {
                     }] retain];
 
         [NSApp activateIgnoringOtherApps:YES];
+        [win makeKeyAndOrderFront:nil];   // keyboard input goes to the new window
         WebView_Mark_Opened(wc);
         WebView_Pump_Poll();
         return 1;
@@ -105,6 +106,11 @@ void WebView_Pump_Destroy(reb_webview_context *wc) {
         }
         if (wc->w) {
             WebView_Mark_Closed(wc);
+            // Run what is still queued for this window first - e.g. the JS which
+            // resolves a `reply` (webview_return only dispatches it). webview_destroy
+            // would run it after releasing the browser, which crashes. Marked closed
+            // before, so calls from the page arriving meanwhile are not accepted.
+            WebView_Pump_Poll();
             webview_destroy(wc->w);
             wc->w = NULL;
             WebView_Pump_Poll();

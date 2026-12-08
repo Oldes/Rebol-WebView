@@ -94,13 +94,12 @@ int WebView_Pump_Create(reb_webview_context *wc) {
 
 void WebView_Pump_Destroy(reb_webview_context *wc) {
     if (!wc->w) return;
-    // ORDER MATTERS: webview's destructor closes the window with
-    // gtk_window_close(), which emits "close-request" once more - and our
-    // on_close_request is still connected (webview disconnects only its own
-    // handlers). It is a no-op only because the window is marked closed
-    // first (here, or by WebView_Bury); otherwise a script's own close
-    // would queue a `close` event.
     WebView_Mark_Closed(wc);
+    // Run what is still queued for this window first - e.g. the JS which
+    // resolves a `reply` (webview_return only dispatches it). webview_destroy
+    // would run it after releasing the browser, which crashes. Marked closed
+    // before, so calls from the page arriving meanwhile are not accepted.
+    WebView_Pump_Poll();
     webview_destroy(wc->w);
     wc->w = NULL;
     WebView_Pump_Poll();                       // let GTK process the teardown

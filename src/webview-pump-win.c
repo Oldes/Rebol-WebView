@@ -21,8 +21,6 @@
 #include "webview-ext.h"
 #include "webview-pump.h"
 
-#include <stdlib.h>   // realloc - <windows.h> does not declare it
-
 // Windows opened by this backend, so the pump can notice the ones the user
 // closed (there is no close callback to hook, and webview's own handler
 // only destroys the window).
@@ -104,6 +102,11 @@ int WebView_Pump_Create(reb_webview_context *wc) {
     Set_Icon(hwnd);
     ShowWindow(hwnd, SW_SHOW);                 // harmless if already visible
     UpdateWindow(hwnd);
+    // SW_SHOW does not activate a window of a process which is not in the
+    // foreground (e.g. started from a console), so the user had to click it
+    // first. Activating it makes webview move the focus into the page
+    // (its WM_ACTIVATE handler calls the controller's MoveFocus).
+    SetForegroundWindow(hwnd);
 
     WebView_Mark_Opened(wc);
     WebView_Pump_Poll();
@@ -113,6 +116,11 @@ int WebView_Pump_Create(reb_webview_context *wc) {
 void WebView_Pump_Destroy(reb_webview_context *wc) {
     if (!wc->w) return;
     WebView_Mark_Closed(wc);
+    // Run what is still queued for this window first - e.g. the JS which
+    // resolves a `reply` (webview_return only dispatches it). webview_destroy
+    // would run it after releasing the browser, which crashes. Marked closed
+    // before, so calls from the page arriving meanwhile are not accepted.
+    WebView_Pump_Poll();
     Wins_Remove(wc);
     webview_destroy(wc->w);
     wc->w = NULL;

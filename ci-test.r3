@@ -158,6 +158,33 @@ unless all [
     ++ errors
 ]
 print-hline
+
+;-----------------------------------------------------------------------
+print as-yellow "A window closed with a reply still queued does not crash."
+;; webview_return only queues the JS which resolves the promise; it must run
+;; before webview_destroy releases the browser.
+calls: none
+unless all [
+    handle? w: webview/create
+    webview/bind w "ping"
+    unset? webview/set-html w {<script>window.ping(1);</script>}
+    (
+        loop 100 [
+            webview/poll-events
+            unless empty? w/calls [calls: take/all w/calls  break]
+            wait 0.05
+        ]
+        true
+    )
+    block? calls
+    webview/reply w calls/2 "null"     ;; queued, not run yet...
+    webview/close w                    ;; ...when the window is destroyed
+    w/closed
+][
+    print as-red "Failed to close a window with a pending reply!"
+    ++ errors
+]
+print-hline
 ] ;; either no-display?
 
 prin as-yellow "TEST RESULT: "
