@@ -21,9 +21,14 @@
 #endif
 #include <stddef.h>
 
+// Allocated by the extension, NOT the handle's own data: the handle holds only
+// a pointer to it (see WebViewHandle_free). It must outlive the handle, because
+// the native callbacks keep it until the window is destroyed - which happens
+// later, outside of the GC (see WebView_Bury).
 typedef struct reb_webview_context {
+    struct reb_webview_context *next_dead; // link in the list of windows to destroy
     webview_t         w;
-    REBHOB           *hob;       // the handle events about this window name
+    REBHOB           *hob;       // the handle events about this window name (NULL once freed)
     int               debug;
     int               closed;    // the window is closed (by the user or by `close`)
     void             *close_obs; // macOS: NSNotificationCenter observer (else unused)

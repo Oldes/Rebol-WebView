@@ -43,6 +43,12 @@ void   WebView_Queue_Drain(REBCNT count);
 REBCNT WebView_Queue_Dropped(void);
 void   WebView_Purge_Events(REBHOB *source);
 
+// Deferred destruction (webview-device.c). WebView_Bury runs inside the GC and
+// only queues the window; WebView_Destroy_Dead destroys and frees the queued
+// ones, from the device poll and from `poll-events` - never from the GC.
+void WebView_Bury(reb_webview_context *wc);
+void WebView_Destroy_Dead(void);
+
 // Registers the auto-polled device. Called once from Webview_Init().
 int  WebView_Register_Device(void);
 extern int Webview_Dev_Id;           // 0 = not registered

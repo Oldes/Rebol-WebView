@@ -30,6 +30,7 @@
 #include "webview-pump.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 int Webview_Dev_Id = 0;                 // 0 = not registered
@@ -135,6 +136,31 @@ void WebView_User_Closed(reb_webview_context *wc) {
 }
 
 
+//== deferred destruction =====================================================
+// A handle's free callback runs inside the GC, where no native code may run:
+// destroying a window can dispatch messages, run the run loop or call bound
+// JS callbacks. So the window is only queued here and destroyed later.
+
+static reb_webview_context *Dead = NULL;
+
+// Called from WebViewHandle_free (inside the GC). No native calls, no events.
+void WebView_Bury(reb_webview_context *wc) {
+    WebView_Mark_Closed(wc);   // the pump may run before it is destroyed
+    wc->hob = NULL;            // nothing may name the collected handle
+    wc->next_dead = Dead;
+    Dead = wc;
+}
+
+void WebView_Destroy_Dead(void) {
+    while (Dead) {
+        reb_webview_context *wc = Dead;
+        Dead = wc->next_dead;
+        WebView_Pump_Destroy(wc);   // no-op when `close` destroyed it already
+        free(wc);
+    }
+}
+
+
 //== device ===================================================================
 
 // The one port this device serves (the `webview` scheme, opened once by the
@@ -149,6 +175,7 @@ static DEVICE_CMD Init_WebView(REBREQ *dr) {
 }
 
 static DEVICE_CMD Quit_WebView(REBREQ *dr) {
+    WebView_Destroy_Dead();
     Webview_Dev_Port = 0;
     return DR_DONE;
 }
@@ -200,6 +227,7 @@ static REBOOL Ring_Doorbell(void) {
 }
 
 static DEVICE_CMD Poll_WebView(REBREQ *dr) {
+    WebView_Destroy_Dead();
     // Nothing to pump with no window open: an extension which was imported
     // and never used must not wake the window system on every WAIT.
     if (Open_Windows > 0) {

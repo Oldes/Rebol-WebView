@@ -63,6 +63,23 @@ unless all [
 ]
 print-hline
 
+;-----------------------------------------------------------------------
+print as-yellow "Windows freed by the GC are destroyed later, outside of it."
+unless all [
+    handle? webview/create      ;; referenced from nowhere...
+    handle? webview/create
+    (recycle true)              ;; ...so both are freed here
+    (wait 0.1 true)             ;; and destroyed by the device poll
+    handle? w0: webview/create  ;; still usable afterwards
+    (release w0 true)           ;; an explicit release is deferred as well
+    not webview/set-title w0 "released"
+    block? webview/poll-events  ;; which destroys it
+][
+    print as-red "Failed to free windows through the GC!"
+    ++ errors
+]
+print-hline
+
 w: webview/create
 webview/set-html w "<h1 style='color:red'>hello</h1>"
 

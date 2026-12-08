@@ -25,15 +25,25 @@
 #include <stdint.h>
 
 #define ARG_Is_WebView(n)     FRM_IS_HANDLE(n, Handle_WebView)
-#define ARG_WebView(n)        (ARG_Is_WebView(n) ? (reb_webview_context*)(RXA_HANDLE_CONTEXT(frm, n)->handle) : NULL)
+#define ARG_WebView(n)        Arg_WebView(frm, n)
 #define ARG_String(n)         (char*)(((REBSER*)(RXA_ARG(frm, n).series))->data) + RXA_INDEX(frm, n)
 
+
+// The context is owned by the extension (see WebViewHandle_free); the handle's
+// data is only a pointer to it. NULL when the handle was released.
+#define HOB_WebView_Slot(hob) (*(reb_webview_context**)HOB_DATA(hob))
+#define HOB_WebView(hob)      ((hob) ? HOB_WebView_Slot(hob) : NULL)
+
+static reb_webview_context *Arg_WebView(RXIFRM *frm, int n) {
+    if (!ARG_Is_WebView(n)) return NULL;
+    return HOB_WebView(RXA_HANDLE_CONTEXT(frm, n));
+}
 
 int WebViewHandle_mold(REBHOB *hob, REBSER *str) {
     int len = 0;
     if (!str) return 0;
     SERIES_TAIL(str) = 0;
-    APPEND_STRING(str, "0#%lx", (unsigned long)(uintptr_t)hob->handle);
+    APPEND_STRING(str, "0#%lx", (unsigned long)(uintptr_t)HOB_WebView(hob));
     return len;
 }
 
@@ -87,6 +97,7 @@ static const REBYTE* ERR_NO_BLOCK      = (const REBYTE*)"Failed to allocate the 
 
 // Handle spec callbacks ////////////////////////////////////////////////
 
+// Runs inside the GC: no native call may happen here (see WebView_Bury).
 int WebViewHandle_free(void* hndl) {
     REBHOB *hob;
     reb_webview_context *ctx;
@@ -94,12 +105,13 @@ int WebViewHandle_free(void* hndl) {
     if (!hndl) return 0;
     hob = (REBHOB *)hndl;
 
-    debug_print("release webview: %p is referenced: %i\n", hob->data, IS_MARK_HOB(hob) != 0);
     UNMARK_HOB(hob);
-    ctx = (reb_webview_context*)hob->data;
+    ctx = HOB_WebView(hob);
+    debug_print("release webview: %p is referenced: %i\n", (void*)ctx, IS_MARK_HOB(hob) != 0);
     if (!ctx) return 0;
+    HOB_WebView_Slot(hob) = NULL;
     WebView_Purge_Events(hob);       // queued events must not name a dead handle
-    WebView_Pump_Destroy(ctx);
+    WebView_Bury(ctx);               // destroyed at the next poll, not here
     return 0;
 }
 
@@ -143,14 +155,20 @@ COMMAND cmd_webview_version(RXIFRM *frm, void *ctx) {
 COMMAND cmd_webview_create(RXIFRM *frm, void *ctx) {
 
     REBHOB *hob = RL_MAKE_HANDLE_CONTEXT(Handle_WebView);
+    reb_webview_context *wc;
     if (!hob) return RXR_FALSE;
-    reb_webview_context *wc = (reb_webview_context*)hob->data;
 
+    wc = (reb_webview_context*)calloc(1, sizeof(reb_webview_context));
+    if (!wc) return RXR_FALSE;
     wc->debug = RXA_REF(frm, 1);
     wc->hob   = hob;     // the source of the events about this window
 
     // Must run on the interpreter thread (Cocoa/GTK/WebView2 requirement).
-    if (!WebView_Pump_Create(wc)) return RXR_FALSE;
+    if (!WebView_Pump_Create(wc)) {
+        free(wc);        // nothing native holds it yet
+        return RXR_FALSE;
+    }
+    HOB_WebView_Slot(hob) = wc;
     webview_bind(wc->w, "hello", hello, wc);
 
     RXA_HANDLE(frm, 1)       = hob;
@@ -267,6 +285,7 @@ COMMAND cmd_webview_poll_events(RXIFRM *frm, void *ctx) {
     RXIARG  val;
     REBEVT  ev;
 
+    WebView_Destroy_Dead();
     WebView_Pump_Poll();
 
     n = WebView_Queue_Dropped();

@@ -40,7 +40,7 @@ REBCNT Handle_WebView = 0;
 int Webview_Init(void) {
 	REBHSP spec;
 	CLEARS(&spec);
-	spec.size     = sizeof(reb_webview_context);
+	spec.size     = sizeof(reb_webview_context*); // see HOB_WebView
 	spec.flags    = HANDLE_REQUIRES_HOB_ON_FREE;
 	spec.free     = WebViewHandle_free;
 	spec.get_path = WebViewHandle_get_path;
