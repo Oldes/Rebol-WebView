@@ -177,6 +177,20 @@ key-queue: copy []
 cols: rows: 0                          ;; the terminal size, from the page
 echo?: true                            ;; off while `input/hide` reads
 
+;; Removes the first key from the queue and returns it as a char or a key
+;; word, setting system/state/control?, shift? and alt? from its modifiers.
+next-key: function [][
+	key: first key-queue
+	remove key-queue
+	mods: 0
+	if block? key   [mods: key/2  key: to word! key/1]
+	if integer? key [key: to char! key]
+	system/state/shift?:   0 < (mods and 1)
+	system/state/alt?:     0 < (mods and 2)
+	system/state/control?: 0 < (mods and 4)
+	key
+]
+
 ;; Handles calls from the page (and keeps the window alive).
 pump: does [
 	webview/poll-events
@@ -212,22 +226,23 @@ sys/make-scheme [
 			port
 		]
 		;; One key, for `read-key`: a char or a key word, with
-		;; system/state/control?, shift? and alt? set.
-		take: function [port][
+		;; system/state/control?, shift? and alt? set. With /all (used by
+		;; the REPL) a block of keys: plain chars up to the first other key,
+		;; so e.g. pasted text is written to the terminal at once.
+		;; (`all` is the refinement here, so `lib/all` would be the function.)
+		take: function [port /all][
 			while [empty? key-queue][
 				pump
 				if w/closed [return #"^C"]    ;; ends the REPL
 				if empty? key-queue [wait wake]
 			]
-			key: first key-queue
-			remove key-queue
-			mods: 0
-			if block? key  [mods: key/2  key: to word! key/1]
-			if integer? key [key: to char! key]
-			system/state/shift?:   0 < (mods and 1)
-			system/state/alt?:     0 < (mods and 2)
-			system/state/control?: 0 < (mods and 4)
-			key
+			unless all [return next-key]
+			keys: copy []
+			until [
+				append keys key: next-key
+				any [empty? key-queue  not char? key  key < #" "  system/state/alt?]
+			]
+			keys
 		]
 		;; `input/hide` turns the echo off: the input is then shown as `*`.
 		modify: func [port field value][
