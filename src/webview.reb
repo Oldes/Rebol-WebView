@@ -35,6 +35,7 @@ handles: [
 		"WebView handle"
 		;NAME        GET      SET    DESCRIPTION
 		resources    block!   none   "example.."
+		closed       logic!   none   "True once the window is closed - by the user or the script"
 	]
 ]
 
@@ -112,7 +113,7 @@ mezzanine: [
 	if port? event-port [event-port/awake: func [event] [true]]
 
 	do-events: function [
-		"Pumps WebView events until the given window is closed"
+		"Pumps WebView events until the given window is closed (by the user or the script)"
 		window  [handle!]
 		handler [any-function!] "Called with one event! for each event"
 		/rate delay [number!] {Longest it may sleep with nothing to do (default: 0.05)}
@@ -120,11 +121,11 @@ mezzanine: [
 		delay: any [delay 0.05]
 		wake:  either port? event-port [reduce [event-port delay]][delay]
 		forever [
-			foreach evt poll-events [
-				handler evt
-				;; `==`, not `=`: on handles `=` compares only the type
-				if all [evt/type = 'close  evt/source == window] [exit]
-			]
+			foreach evt poll-events [handler evt]
+			;; Checked after the events, so the handler still gets the
+			;; `close` of a window the user closed. A script's own close
+			;; queues no event, and a released handle has no fields at all.
+			unless attempt [not window/closed] [exit]
 			wait wake
 		]
 	]

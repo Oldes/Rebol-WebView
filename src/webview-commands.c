@@ -116,8 +116,13 @@ int WebViewHandle_free(void* hndl) {
 }
 
 int WebViewHandle_get_path(REBHOB *hob, REBCNT word, REBCNT *type, RXIARG *arg) {
+    reb_webview_context *wc = HOB_WebView(hob);
     word = RL_FIND_WORD(Webview_arg_words, word);
     switch (word) {
+    case W_WEBVIEW_ARG_CLOSED:
+        *type = RXT_LOGIC;
+        arg->int32a = (!wc || wc->closed);   // no context: released
+        break;
     case W_WEBVIEW_ARG_RESOURCES:
         *type = RXT_BLOCK;
         arg->series = hob->series;

@@ -80,6 +80,21 @@ unless all [
 ]
 print-hline
 
+;-----------------------------------------------------------------------
+print as-yellow "A window reports whether it is closed, also when the script closed it."
+unless all [
+    handle? w0: webview/create
+    not w0/closed
+    webview/close w0
+    w0/closed
+    ;; must return although a script's close queues no event
+    (webview/do-events/rate w0 func [evt][] 0.01  true)
+][
+    print as-red "The `closed` field or `do-events` failed!"
+    ++ errors
+]
+print-hline
+
 w: webview/create
 webview/set-html w "<h1 style='color:red'>hello</h1>"
 
