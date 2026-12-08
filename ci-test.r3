@@ -116,8 +116,10 @@ unless all [
     unset? webview/eval      w "document.title = 'evaluated';"
     unset? webview/navigate  w "data:text/html,<p>navigated</p>"
     (wait 0.1 true)
+    webview/focus w
     webview/close w
     not webview/set-title w "closed"
+    not webview/focus w
 ][
     print as-red "A window command failed!"
     ++ errors

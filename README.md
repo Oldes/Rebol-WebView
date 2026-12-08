@@ -140,6 +140,10 @@ Settles the promise of a JavaScript call
 Destroys a webview instance and closes the native window
 * `webview` `[handle!]` webview instance
 
+#### `focus` `:webview`
+Brings the window to the front and moves the keyboard focus into its page
+* `webview` `[handle!]` webview instance
+
 #### `doorbell-open` `:port`
 Attaches a port to the WebView device
 * `port` `[port!]`

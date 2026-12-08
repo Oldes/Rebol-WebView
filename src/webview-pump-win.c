@@ -127,4 +127,14 @@ void WebView_Pump_Destroy(reb_webview_context *wc) {
     WebView_Pump_Poll();                       // process the teardown messages
 }
 
+void WebView_Pump_Focus(reb_webview_context *wc) {
+    HWND hwnd = (HWND)webview_get_window(wc->w);
+    if (!hwnd) return;
+    SetForegroundWindow(hwnd);
+    // webview's own WM_ACTIVATE handler moves the focus into the browser
+    // (the controller's MoveFocus). Sent directly, because a window which is
+    // active already gets no WM_ACTIVATE from SetForegroundWindow.
+    SendMessage(hwnd, WM_ACTIVATE, MAKEWPARAM(WA_ACTIVE, 0), 0);
+}
+
 #endif // _WIN32

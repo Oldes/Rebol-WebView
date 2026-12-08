@@ -118,4 +118,16 @@ void WebView_Pump_Destroy(reb_webview_context *wc) {
     }
 }
 
+void WebView_Pump_Focus(reb_webview_context *wc) {
+    @autoreleasepool {
+        NSWindow *win  = (NSWindow*)webview_get_window(wc->w);
+        NSView   *view = (NSView*)webview_get_native_handle(wc->w,
+                             WEBVIEW_NATIVE_HANDLE_KIND_BROWSER_CONTROLLER); // the WKWebView
+        if (!win) return;
+        [NSApp activateIgnoringOtherApps:YES];
+        [win makeKeyAndOrderFront:nil];
+        if (view) [win makeFirstResponder:view];
+    }
+}
+
 #endif // __APPLE__

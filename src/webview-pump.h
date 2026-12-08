@@ -29,6 +29,9 @@ int  WebView_Pump_Poll(void);
 // Destroys the window (if any) and sets wc->w = NULL. Safe to call twice.
 void WebView_Pump_Destroy(reb_webview_context *wc);
 
+// Brings the window to the front and gives the browser the keyboard focus.
+void WebView_Pump_Focus(reb_webview_context *wc);
+
 // Open-window bookkeeping (webview-device.c). The device only pumps while
 // at least one window is open.
 void WebView_Mark_Opened(reb_webview_context *wc);   // sets wc->closed = 0

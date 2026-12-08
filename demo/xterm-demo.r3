@@ -159,6 +159,8 @@ page: {<!doctype html>
 		if (k.length) keys(k);
 	});
 	term.focus();
+	// Typing goes to the terminal whenever the window is activated.
+	window.addEventListener('focus', () => term.focus());
 </script>
 </body>
 </html>}
@@ -307,6 +309,7 @@ while [zero? cols][
 	wait wake
 ]
 
+webview/focus w                        ;; typing goes to the terminal at once
 console-port: system/ports/input
 system/ports/output: system/ports/input: terminal
 print "Rebol console in xterm.js. Try: show make image! [64x64 200.0.0]"

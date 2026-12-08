@@ -292,6 +292,16 @@ COMMAND cmd_webview_close(RXIFRM *frm, void *ctx) {
     return RXR_TRUE;
 }
 
+// Keyboard focus into the page. The focus webview sets when creating the
+// window may be lost when a page loads, so a script calls this once its page
+// is ready.
+COMMAND cmd_webview_focus(RXIFRM *frm, void *ctx) {
+    reb_webview_context *wc = ARG_WebView(1);
+    if (!wc || !wc->w || wc->closed) return RXR_FALSE;
+    WebView_Pump_Focus(wc);
+    return RXR_TRUE;
+}
+
 // Attaches a port to the device (the doorbell).
 COMMAND cmd_webview_doorbell_open(RXIFRM *frm, void *ctx) {
     REBREQ *req;

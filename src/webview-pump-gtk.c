@@ -24,6 +24,7 @@ extern unsigned long g_signal_connect_data(void *instance, const char *signal,
                                            void (*handler)(void), void *data,
                                            void (*destroy)(void*, void*), int flags);
 extern void          gtk_window_present(void *window);
+extern int           gtk_widget_grab_focus(void *widget);
 #ifdef __cplusplus
 }
 #endif
@@ -103,6 +104,13 @@ void WebView_Pump_Destroy(reb_webview_context *wc) {
     webview_destroy(wc->w);
     wc->w = NULL;
     WebView_Pump_Poll();                       // let GTK process the teardown
+}
+
+void WebView_Pump_Focus(reb_webview_context *wc) {
+    void *win  = webview_get_window(wc->w);
+    void *view = webview_get_native_handle(wc->w, WEBVIEW_NATIVE_HANDLE_KIND_BROWSER_CONTROLLER);
+    if (win)  gtk_window_present(win);
+    if (view) gtk_widget_grab_focus(view);    // the WebKitWebView itself
 }
 
 #endif // !_WIN32 && !__APPLE__
