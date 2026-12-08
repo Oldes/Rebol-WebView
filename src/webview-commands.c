@@ -73,13 +73,16 @@ static int wv_text(reb_webview_context *wc, int op, const char *s) {
 // The three actors of the `webview` scheme (defined in the module's own
 // mezzanine, the only caller). Each hands the port's request to the
 // device's command table, so a failure means the device refused.
+static const REBYTE* ERR_NO_DEVICE     = (const REBYTE*)"WebView device is not registered!";
 static const REBYTE* ERR_NO_PORT_STATE = (const REBYTE*)"Not a usable port!";
 static const REBYTE* ERR_DEVICE_FAIL   = (const REBYTE*)"WebView device command failed!";
 static const REBYTE* ERR_NO_BLOCK      = (const REBYTE*)"Failed to allocate the event block!";
 
 // A port's state field is where the host keeps the device request; this is
-// the only way an extension can reach the device it registered.
+// the only way an extension can reach the device it registered. Id 0 is
+// the system device, so it must never reach RL_PORT_STATE.
 #define WEBVIEW_DEV_REQ(n) RL_PORT_STATE(RXA_PORT(frm, n), (REBCNT)Webview_Dev_Id)
+#define CHECK_DEVICE() if (Webview_Dev_Id <= 0) RETURN_ERROR(ERR_NO_DEVICE)
 
 
 // Handle spec callbacks ////////////////////////////////////////////////
@@ -216,14 +219,18 @@ COMMAND cmd_webview_close(RXIFRM *frm, void *ctx) {
 
 // Attaches a port to the device (the doorbell).
 COMMAND cmd_webview_doorbell_open(RXIFRM *frm, void *ctx) {
-    REBREQ *req = WEBVIEW_DEV_REQ(1);
+    REBREQ *req;
+    CHECK_DEVICE();
+    req = WEBVIEW_DEV_REQ(1);
     if (!req) RETURN_ERROR(ERR_NO_PORT_STATE);
     if (RL_DO_DEVICE(req, RDC_OPEN) < 0) RETURN_ERROR(ERR_DEVICE_FAIL);
     return RXR_VALUE; // the port, unchanged
 }
 
 COMMAND cmd_webview_doorbell_close(RXIFRM *frm, void *ctx) {
-    REBREQ *req = WEBVIEW_DEV_REQ(1);
+    REBREQ *req;
+    CHECK_DEVICE();
+    req = WEBVIEW_DEV_REQ(1);
     if (!req) RETURN_ERROR(ERR_NO_PORT_STATE);
     if (RL_DO_DEVICE(req, RDC_CLOSE) < 0) RETURN_ERROR(ERR_DEVICE_FAIL);
     return RXR_VALUE;
@@ -231,7 +238,9 @@ COMMAND cmd_webview_doorbell_close(RXIFRM *frm, void *ctx) {
 
 // Reports how many events are waiting behind the doorbell.
 COMMAND cmd_webview_doorbell_read(RXIFRM *frm, void *ctx) {
-    REBREQ *req = WEBVIEW_DEV_REQ(1);
+    REBREQ *req;
+    CHECK_DEVICE();
+    req = WEBVIEW_DEV_REQ(1);
     if (!req) RETURN_ERROR(ERR_NO_PORT_STATE);
     if (RL_DO_DEVICE(req, RDC_READ) < 0) RETURN_ERROR(ERR_DEVICE_FAIL);
     RXA_INT64(frm, 1) = (i64)req->actual;

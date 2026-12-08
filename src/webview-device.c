@@ -236,5 +236,9 @@ int WebView_Register_Device(void) {
     // DEFINE_DEV leaves flags zeroed, so ask for polling before registering.
     SET_FLAG(Dev_WebView.flags, RDO_AUTO_POLL);
     Webview_Dev_Id = RL_REGISTER_DEVICE(&Dev_WebView, sizeof(REBDEV));
-    return Webview_Dev_Id != 0;
+    // A failure is a negative RDR_* code, not 0. Keep 0 as "not registered",
+    // so the doorbell commands can refuse instead of using a bogus id.
+    if (Webview_Dev_Id > 0) return TRUE;
+    Webview_Dev_Id = 0;
+    return FALSE;
 }

@@ -36,6 +36,20 @@ webview: import 'webview
 
 print ["Native WebView version:" webview/version]
 
+errors: 0
+
+;-----------------------------------------------------------------------
+print-hline
+print as-yellow "The device is registered and the doorbell port is usable."
+unless all [
+    port? webview/event-port
+    integer? webview/doorbell-read webview/event-port
+][
+    print as-red "WebView device is not registered or its port is unusable!"
+    ++ errors
+]
+print-hline
+
 w: webview/create
 webview/set-html w "<h1 style='color:red'>hello</h1>"
 
@@ -69,8 +83,11 @@ webview/close w1
 ;; Or close releasing the window handle
 release w2
 
-
-quit
+;-----------------------------------------------------------------------
+print-horizontal-line
+prin as-yellow "TEST RESULT: "
+print either errors == 0 [as-green "OK"][as-red "FAILED!"]
+quit/return errors
 window: webview/create
 ;webview/set-title window "Hello from Rebol!"
 

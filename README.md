@@ -125,7 +125,9 @@ sys/make-scheme [
 	]
 ]
 
-event-port: open [scheme: 'webview]
+;; Without a registered device `open` errors - the windows still work,
+;; `do-events` then just sleeps for the given delay.
+event-port: attempt [open [scheme: 'webview]]
 ;; TRUE is what wakes WAIT; without it the doorbell rings into an empty hall.
 if port? event-port [event-port/awake: func [event] [true]]
 
