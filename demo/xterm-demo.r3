@@ -113,6 +113,11 @@ page: {<!doctype html>
 	// Ctrl (Cmd on macOS) with +, - or 0 changes the font size.
 	term.attachCustomKeyEventHandler(e => {
 		if (e.type !== 'keydown' || !(e.ctrlKey || e.metaKey)) return true;
+		// Not handled by xterm (which would send ^V and ^C), so the browser
+		// pastes - the text comes to onData - or copies the selection.
+		const key = e.key.toLowerCase();
+		if (key === 'v') return false;
+		if (key === 'c' && term.hasSelection()) return false;
 		const act = {'+': 'bigger', '=': 'bigger', '-': 'smaller', '0': 'reset'}[e.key];
 		if (!act) return true;
 		e.preventDefault();                        // not the page zoom
@@ -165,8 +170,36 @@ page: {<!doctype html>
 	term.writeln('Try: show make image! [64x64 200.0.0]');
 	term.write('\x1b[32m>> \x1b[0m');
 
+	// Evaluates code entered at the prompt.
+	const run = code => {
+		busy = true;
+		rebol(code)
+			.then(res => { if (res) out(res); })
+			.catch(err => term.write('\x1b[31m' + err + '\x1b[0m'))
+			.finally(() => { busy = false; prompt(); });
+	};
+
 	term.onData(data => {
 		if (busy && !reading) return;
+		// Pasted text with line breaks (xterm makes them CR): at the prompt
+		// it is evaluated as a whole, as if entered; `input` takes the
+		// first line only.
+		if (data.length > 1 && data.includes('\r')) {
+			const lines = (line.slice(0, pos) + data + line.slice(pos)).split('\r');
+			if (reading) {
+				line = lines[0];
+				term.write('\r\n');
+				endInput(lines[0]);
+				return;
+			}
+			while (lines.length > 1 && !lines[lines.length - 1].trim()) lines.pop();
+			edit(lines[0], lines[0].length);
+			for (const more of lines.slice(1)) term.write('\r\n\x1b[32m.. \x1b[0m' + more);
+			term.write('\r\n');
+			line = ''; pos = 0;
+			run(lines.join('\n'));               // not kept in the one-line history
+			return;
+		}
 		if (reading && data === '\r') {            // Enter: a line for `input`
 			const text = line;
 			term.write('\r\n');
@@ -181,11 +214,7 @@ page: {<!doctype html>
 			if (!code.trim()) { term.write('\x1b[32m>> \x1b[0m'); return; }
 			history.push(code);
 			history.at = history.length;
-			busy = true;
-			rebol(code)
-				.then(res => { if (res) out(res); })
-				.catch(err => term.write('\x1b[31m' + err + '\x1b[0m'))
-				.finally(() => { busy = false; prompt(); });
+			run(code);
 		} else if (data === '\x7f') {              // Backspace
 			if (pos > 0) edit(line.slice(0, pos - 1) + line.slice(pos), pos - 1);
 		} else if (data === '\x1b[D') {            // Left
@@ -200,9 +229,8 @@ page: {<!doctype html>
 			edit(text, text.length);
 		} else if (data === '\x03') {              // Ctrl+C
 			line = ''; pos = 0; term.write('^^C'); prompt();
-		} else if (data >= ' ') {                  // printable (also pasted text)
-			const text = data.replace(/[\r\n]+/g, ' ');
-			edit(line.slice(0, pos) + text + line.slice(pos), pos + text.length);
+		} else if (data >= ' ') {                  // printable (also one pasted line)
+			edit(line.slice(0, pos) + data + line.slice(pos), pos + data.length);
 		}
 	});
 	term.focus();
@@ -275,10 +303,9 @@ show: function [
 		binary? image [image]
 		'else         [read image]
 	]
-	;; the protocol accepts no line breaks inside the base64 data
 	prin ajoin [
 		"^[]1337;File=inline=1;size=" length? data ":"
-		trim/all enbase data 64 "^G"
+		enbase/flat data 64 "^G"   ;; no line breaks in the data
 	]
 ]
 
