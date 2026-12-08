@@ -36,6 +36,9 @@ webview: import 'webview
 
 print ["Native WebView version:" webview/version]
 
+w: webview/create
+webview/set-html w "<h1 style='color:red'>hello</h1>"
+
 ;; Create two WebView windows (running in its own threads)
 w1: webview/create
 w2: webview/create

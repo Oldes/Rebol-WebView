@@ -98,31 +98,10 @@ target-arm64: [
 define: REB_EXT
 
 webview-libraries: [
-	#if Windows? [
-		libraries: [
-			%advapi32
-			%ole32
-			%shell32
-			%shlwapi
-			%user32
-			%version
-			%kernel32
-			%user32
-			%gdi32
-			%winspool
-			%shell32
-			%ole32
-			%oleaut32
-			%uuid
-			%comdlg32
-			%advapi32
-			%build-cmake/core/Release/ %webview_static
-		]
-	]
+	#either Windows? [
+		library: [%$SISKIN_INSTALL_PREFIX/lib/ %webview_static]
+	][	library: [%$SISKIN_INSTALL_PREFIX/lib/ %webview]]
 	#if Linux? [
-		libraries: [
-			%build-cmake/core/ ":libwebview.a" ;%webview
-		]
 		define: WEBVIEW_STATIC
 		cflags: "-mfpmath=sse -msse -msse2 -pthread "
 		;flags: "-static-libstdc++ -static-libgcc"
@@ -130,29 +109,6 @@ webview-libraries: [
 		compiler: g++
 		lflags: "-Wl,--export-dynamic"
 		cflags: "-mfpmath=sse -msse -msse2 -pthread -MD -MT -MF"
-		includes: [
-			%/usr/include/gtk-4.0
-			%/usr/include/pango-1.0 
-			%/usr/include/glib-2.0 
-			%/usr/lib/x86_64-linux-gnu/glib-2.0/include 
-			%/usr/include/harfbuzz 
-			%/usr/include/freetype2 
-			%/usr/include/libpng16 
-			%/usr/include/libmount 
-			%/usr/include/blkid
-			%/usr/include/fribidi 
-			%/usr/include/cairo 
-			%/usr/include/pixman-1 
-			%/usr/include/gdk-pixbuf-2.0 
-			%/usr/include/x86_64-linux-gnu 
-			%/usr/local/include 
-			%/usr/local/include/webp 
-			%/usr/include/graphene-1.0 
-			%/usr/lib/x86_64-linux-gnu/graphene-1.0/include 
-			%/usr/include/webkitgtk-6.0 
-			%/usr/include/libsoup-3.0
-			%/usr/include/sysprof-4 
-		]
 		libraries: [
 			%webkitgtk-6.0
 			%soup-3.0
@@ -177,12 +133,14 @@ webview-libraries: [
 r3-extension: [
 	flags:  shared
 	source: %src/
+	include: %$SISKIN_INSTALL_PREFIX/include/
 	include: %$SISKIN_INSTALL_PREFIX/include/webview/
 	strip:  off
 
 	files: only [
 		%webview.c
 		%webview-commands.c
+		%webview-device.c
 		%gen-webview.c
 	]
 	#if macOS? [
@@ -190,6 +148,11 @@ r3-extension: [
 		flag:    -mmacosx-version-min=10.9
 		compiler: clang
 		sign: on
+		file: %webview-pump-mac.m
+		frameworks: [%Cocoa %WebKit]
+	]
+	#if linux? [
+		file: %webview-pump-gtk.c
 	]
 	#if Posix? [
 		cflags: [-fPIC -pthread]
@@ -197,8 +160,34 @@ r3-extension: [
 	]
 	#if Windows? [
 		upx: on
+		file: %webview-pump-win.c
 	]
-	library: [%$SISKIN_INSTALL_PREFIX/lib/ %webview_static]
+	#either Windows? [
+		library: [%$SISKIN_INSTALL_PREFIX/lib/ %webview_static]
+	][	library: [%$SISKIN_INSTALL_PREFIX/lib/ %webview]]
+
+	#if Linux? [
+		;; must come AFTER the static webview library
+		libraries: [
+			%stdc++  
+			%webkitgtk-6.0
+			%soup-3.0
+			%javascriptcoregtk-6.0
+			%gtk-4
+			%pangocairo-1.0
+			%pango-1.0
+			%harfbuzz
+			%gdk_pixbuf-2.0
+			%cairo-gobject
+			%cairo
+			%graphene-1.0
+			%gio-2.0
+			%gobject-2.0
+			%glib-2.0
+			%gmodule-2.0
+		]
+	]
+	
 	;- generate the extension header and command table -------------
 	;; Produces %src/gen-webview.h and %src/gen-webview.c, and refreshes
 	;; %README.md's reference section.
@@ -212,6 +201,8 @@ cmake-webview: [
 		"-DCMAKE_POSITION_INDEPENDENT_CODE=ON"
 		"-DCMAKE_PREFIX_PATH=$SISKIN_INSTALL_PREFIX"
 		"-DCMAKE_INSTALL_PREFIX=$SISKIN_INSTALL_PREFIX"
+		"-DWEBVIEW_BUILD_SHARED_LIBRARY=OFF"
+		"-DWEBVIEW_BUILD_STATIC_LIBRARY=ON"
 		"-DWEBVIEW_BUILD_DOCS=OFF"
 		"-DWEBVIEW_BUILD_TESTS=OFF"
 		"-DWEBVIEW_BUILD_EXAMPLES=OFF"
@@ -233,12 +224,8 @@ eggs: [
 	"Basic test" [
 		name: %basic
 		file: %src/bind.c
-		#either Windows? [
-			include: %build-cmake/core/amalgamation/
-			flag: -mwindows
-		][
-			include: %webview/core/include/
-		]
+		include: %$SISKIN_INSTALL_PREFIX/include/
+		include: %$SISKIN_INSTALL_PREFIX/include/webview/
 		:webview-libraries
 	]
 ;@@ TODO - Rebol extensions

@@ -87,6 +87,21 @@ Injects JavaScript code to be executed immediately upon loading a page
 Destroys a webview instance and closes the native window
 * `webview` `[handle!]` webview instance
 
+#### `doorbell-open` `:port`
+Attaches a port to the WebView device
+* `port` `[port!]`
+
+#### `doorbell-close` `:port`
+Detaches it again
+* `port` `[port!]`
+
+#### `doorbell-read` `:port`
+Returns how many events are waiting
+* `port` `[port!]`
+
+#### `poll-events`
+Pumps the native event loop and returns a block of event! values
+
 
 ## Used handles and its getters / setters
 
@@ -95,4 +110,40 @@ Destroys a webview instance and closes the native window
 ```rebol
 ;Refinement       Gets                Sets                          Description
 /resources        block!              none                          "example.."
+```
+
+
+## Other extension values:
+```rebol
+sys/make-scheme [
+	title: "Rebol/WebView event doorbell"
+	name:  'webview
+	actor: object [
+		open:  func [port] [doorbell-open  port]
+		close: func [port] [doorbell-close port]
+		read:  func [port] [doorbell-read  port]
+	]
+]
+
+event-port: open [scheme: 'webview]
+;; TRUE is what wakes WAIT; without it the doorbell rings into an empty hall.
+if port? event-port [event-port/awake: func [event] [true]]
+
+do-events: function [
+	"Pumps WebView events until the given window is closed"
+	window  [handle!]
+	handler [any-function!] "Called with one event! for each event"
+	/rate delay [number!] {Longest it may sleep with nothing to do (default: 0.05)}
+][
+	delay: any [delay 0.05]
+	wake:  either port? event-port [reduce [event-port delay]][delay]
+	forever [
+		foreach evt poll-events [
+			handler evt
+			;; `==`, not `=`: on handles `=` compares only the type
+			if all [evt/type = 'close  evt/source == window] [exit]
+		]
+		wait wake
+	]
+]
 ```

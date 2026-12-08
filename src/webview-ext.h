@@ -22,19 +22,16 @@
 #include <stddef.h>
 
 typedef struct reb_webview_context {
-	webview_t w;
-	int debug;
-	int width;  // initial window width
-	int height; // initial window height
-	webview_hint_t hint;   // new size hints
+    webview_t         w;
+    REBHOB           *hob;       // the handle events about this window name
+    int               debug;
+    int               closed;    // the window is closed (by the user or by `close`)
+    void             *close_obs; // macOS: NSNotificationCenter observer (else unused)
+    int               width, height;
+    webview_hint_t    hint;
 #ifdef _WIN32
 	uintptr_t thread;
 	void *lock;
-#else
-	pthread_t thread;
-	pthread_mutex_t lock_mutex;
-	pthread_cond_t  lock_cond;
-	int             lock_signaled;  // 0 = not ready, 1 = ready
 #endif
 } reb_webview_context;
 

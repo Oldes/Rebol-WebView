@@ -8,20 +8,21 @@
 // =============================================================================
 // Rebol/WebView extension - command implementations
 // =============================================================================
-
+//
+// Threading model (all platforms): every window lives on the interpreter
+// thread. The device in webview-device.c pumps the native event loop
+// whenever the script is in WAIT, and the commands below call webview_*
+// directly - there is no extra thread and nothing to marshal or copy.
+// See webview-pump.h for the per-platform backends.
 
 #include "gen-webview.h"
 #include "webview-ext.h"
+#include "webview-pump.h"
 
 #include <stdio.h>
-#include <string.h>
-#ifdef _WIN32
-#include <process.h>  // For _beginthread/_endthread
-#define strdup _strdup
-#else
-#include <unistd.h>
 #include <stdlib.h>
-#endif
+#include <string.h>
+#include <stdint.h>
 
 #define ARG_Is_WebView(n)     FRM_IS_HANDLE(n, Handle_WebView)
 #define ARG_WebView(n)        (ARG_Is_WebView(n) ? (reb_webview_context*)(RXA_HANDLE_CONTEXT(frm, n)->handle) : NULL)
@@ -29,7 +30,7 @@
 
 
 int WebViewHandle_mold(REBHOB *hob, REBSER *str) {
-    int len;
+    int len = 0;
     if (!str) return 0;
     SERIES_TAIL(str) = 0;
     APPEND_STRING(str, "0#%lx", (unsigned long)(uintptr_t)hob->handle);
@@ -37,55 +38,8 @@ int WebViewHandle_mold(REBHOB *hob, REBSER *str) {
 }
 
 
-
-// Dispatch wrappers ////////////////////////////////////////
-static void eval_cb(webview_t wv, void *arg) {
-    webview_eval(wv, (char*)arg);
-}
-static void safe_eval_cb(webview_t w, void *arg) {
-    webview_eval(w, (char*)arg);
-    free((char*)arg);
-}
-static void set_title_cb(webview_t wv, void *arg) {
-    webview_set_title(wv, (char*)arg);
-    free((char*)arg);
-}
-static void set_size_cb(webview_t wv, void *arg) {
-    reb_webview_context *wc = (reb_webview_context*)arg;
-    webview_set_size(wv, wc->width, wc->height, wc->hint);
-}
-static void set_html_cb(webview_t wv, void *arg) {
-    webview_set_html(wv, (char*)arg);
-    free((char*)arg);
-}
-static void navigate_cb(webview_t w, void *arg) {
-    webview_navigate(w, (char*)arg);
-    free((char*)arg);
-}
-static void init_cb(webview_t w, void *arg) {
-    webview_init(w, (char*)arg);
-    free((char*)arg);
-}
-static void terminate_cb(webview_t w, void *arg) {
-    webview_terminate(w);
-}
-
-
-#ifdef _WIN32
-static void set_icon_cb(webview_t w, void *arg) {
-    HWND hwnd = (HWND)webview_get_window(w);
-    if (!hwnd) return;
-
-    HMODULE hExe = GetModuleHandle(NULL);  // Main app EXE
-    HICON hIcon = LoadIcon(hExe, MAKEINTRESOURCE(101)); //icon ID
-    if (hIcon) {
-        SendMessage(hwnd, WM_SETICON, ICON_SMALL, (LPARAM)hIcon);
-        SendMessage(hwnd, WM_SETICON, ICON_BIG, (LPARAM)hIcon);
-    }
-}
-#endif
-
-
+// JS -> native callback (bound as `hello`) ///////////////////////////////
+// Runs inside the pump, on the interpreter thread.
 static void hello(const char *id, const char *req, void *arg) {
     trace("hello....");
     //context_t *context = (context_t *)arg;
@@ -97,34 +51,56 @@ static void hello(const char *id, const char *req, void *arg) {
 }
 
 
+// Text commands ////////////////////////////////////////////////////////
+// One code path for the commands that take a string. The string is used
+// at once on the right thread, so it does not have to be copied.
+enum { WV_EVAL, WV_NAVIGATE, WV_TITLE, WV_HTML, WV_INIT };
+
+static int wv_text(reb_webview_context *wc, int op, const char *s) {
+    if (!wc || !wc->w || wc->closed) return 0;
+    switch (op) {
+    case WV_EVAL:     webview_eval(wc->w, s);      break;
+    case WV_NAVIGATE: webview_navigate(wc->w, s);  break;
+    case WV_TITLE:    webview_set_title(wc->w, s); break;
+    case WV_HTML:     webview_set_html(wc->w, s);  break;
+    case WV_INIT:     webview_init(wc->w, s);      break;
+    }
+    return 1;
+}
+
+
+// Doorbell port actors /////////////////////////////////////////////////
+// The three actors of the `webview` scheme (defined in the module's own
+// mezzanine, the only caller). Each hands the port's request to the
+// device's command table, so a failure means the device refused.
+static const REBYTE* ERR_NO_PORT_STATE = (const REBYTE*)"Not a usable port!";
+static const REBYTE* ERR_DEVICE_FAIL   = (const REBYTE*)"WebView device command failed!";
+static const REBYTE* ERR_NO_BLOCK      = (const REBYTE*)"Failed to allocate the event block!";
+
+// A port's state field is where the host keeps the device request; this is
+// the only way an extension can reach the device it registered.
+#define WEBVIEW_DEV_REQ(n) RL_PORT_STATE(RXA_PORT(frm, n), (REBCNT)Webview_Dev_Id)
+
+
+// Handle spec callbacks ////////////////////////////////////////////////
 
 int WebViewHandle_free(void* hndl) {
     REBHOB *hob;
+    reb_webview_context *ctx;
 
     if (!hndl) return 0;
     hob = (REBHOB *)hndl;
 
-    printf("release webview: %p is referenced: %i\n", hob->data, IS_MARK_HOB(hob) != 0);
+    debug_print("release webview: %p is referenced: %i\n", hob->data, IS_MARK_HOB(hob) != 0);
     UNMARK_HOB(hob);
-    reb_webview_context *ctx = (reb_webview_context*)hob->data;
-    if (ctx->w) {
-        webview_dispatch(ctx->w, terminate_cb, NULL);  // Dispatch terminate
-#ifdef _WIN32
-        WaitForSingleObject((HANDLE)ctx->thread, 5000);  // 5s timeout
-        CloseHandle((HANDLE)ctx->thread);
-#else
-        pthread_join(ctx->thread, NULL);
-        pthread_mutex_destroy(&ctx->lock_mutex);
-        pthread_cond_destroy(&ctx->lock_cond);
-#endif
-        ctx->thread = 0;
-    }
-
+    ctx = (reb_webview_context*)hob->data;
+    if (!ctx) return 0;
+    WebView_Purge_Events(hob);       // queued events must not name a dead handle
+    WebView_Pump_Destroy(ctx);
     return 0;
 }
 
 int WebViewHandle_get_path(REBHOB *hob, REBCNT word, REBCNT *type, RXIARG *arg) {
-//  ma_engine* engine = (ma_engine*)hob->data;
     word = RL_FIND_WORD(Webview_arg_words, word);
     switch (word) {
     case W_WEBVIEW_ARG_RESOURCES:
@@ -133,64 +109,21 @@ int WebViewHandle_get_path(REBHOB *hob, REBCNT word, REBCNT *type, RXIARG *arg) 
         arg->index = 0;
         break;
     default:
-        return PE_BAD_SELECT;   
+        return PE_BAD_SELECT;
     }
     return PE_USE;
 }
 int WebViewHandle_set_path(REBHOB *hob, REBCNT word, REBCNT *type, RXIARG *arg) {
-//  ma_engine* engine = (ma_engine*)hob->data;
     word = RL_FIND_WORD(Webview_arg_words, word);
     switch (word) {
-//  case W_ARG_VOLUME:
-//      switch (*type) {
-//      case RXT_DECIMAL:
-//      case RXT_PERCENT:
-//          ma_engine_set_volume(engine, arg->dec64);
-//          break;
-//      case RXT_INTEGER:
-//          ma_engine_set_volume(engine, (float)arg->int64);
-//          break;
-//      default: 
-//          return PE_BAD_SET_TYPE;
-//      }
-//      break;
     default:
-        return PE_BAD_SET;  
+        return PE_BAD_SET;
     }
     return PE_OK;
 }
 
 
-
-void* Run_WebView_Thread(void* arg) {
-#ifdef _WIN32
-    CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
-#endif
-
-    reb_webview_context *ctx = (reb_webview_context*)arg;
-    ctx->w = webview_create(ctx->debug, NULL);
-    webview_bind(ctx->w, "hello", hello, ctx);
-
-// Signal main thread that wc->w is ready
-#ifdef _WIN32
-    SetEvent(ctx->lock);
-#else
-    pthread_mutex_lock(&ctx->lock_mutex);
-    ctx->lock_signaled = 1;
-    pthread_cond_signal(&ctx->lock_cond);
-    pthread_mutex_unlock(&ctx->lock_mutex);
-#endif
-
-    webview_run(ctx->w);
-    trace("run ended");
-    debug_print("ctx? %p %p\n", ctx, ctx->w);
-    webview_destroy(ctx->w);
-    ctx->w = NULL;
-
-    return NULL;
-}
-
-
+// Commands /////////////////////////////////////////////////////////////
 
 COMMAND cmd_webview_version(RXIFRM *frm, void *ctx) {
     const webview_version_info_t *info = webview_version();
@@ -205,64 +138,17 @@ COMMAND cmd_webview_version(RXIFRM *frm, void *ctx) {
 }
 
 COMMAND cmd_webview_create(RXIFRM *frm, void *ctx) {
-    
+
     REBHOB *hob = RL_MAKE_HANDLE_CONTEXT(Handle_WebView);
     if (!hob) return RXR_FALSE;
     reb_webview_context *wc = (reb_webview_context*)hob->data;
 
     wc->debug = RXA_REF(frm, 1);
+    wc->hob   = hob;     // the source of the events about this window
 
-#ifdef _WIN32
-    wc->lock = CreateEvent(
-        NULL,   // default security attributes
-        TRUE,   // manual-reset event
-        FALSE,  // initial state is nonsignaled
-        NULL    // unnamed: each window gets its own event
-    );
-    if (!wc->lock) return RXR_FALSE;
-    wc->thread = _beginthread(Run_WebView_Thread, 0, hob->data);
-    if (wc->thread == 0) {
-         CloseHandle(wc->lock);
-         return RXR_FALSE;
-    }
-    WaitForSingleObject(wc->lock, 5000);
-    CloseHandle(wc->lock);
-    wc->lock = NULL;
-    // As the WebView is running in its own thread, we must set
-    // the icon (used from application resources)
-    webview_dispatch(wc->w, set_icon_cb, NULL);
-#else
-
-    pthread_mutex_init(&wc->lock_mutex, NULL);
-    pthread_cond_init(&wc->lock_cond, NULL);
-    wc->lock_signaled = 0;
-
-    // Start thread
-    int err = pthread_create(&wc->thread, NULL, Run_WebView_Thread, hob->data);
-    if (err != 0) {
-        // pthread_create failed
-        return RXR_FALSE;
-    }
-
-    // Wait up to 5 seconds for wc->lock_signaled == 1
-    struct timespec ts;
-    clock_gettime(CLOCK_REALTIME, &ts);
-    ts.tv_sec += 5;  // 5 second timeout
-
-    pthread_mutex_lock(&wc->lock_mutex);
-    trace("wait for lock");
-    while (!wc->lock_signaled) {
-        int res = pthread_cond_timedwait(&wc->lock_cond, &wc->lock_mutex, &ts);
-        if (res == ETIMEDOUT) {
-            pthread_mutex_unlock(&wc->lock_mutex);
-            // Optional: cancel/join thread here
-            return RXR_FALSE;
-        }
-    }
-    trace("unlock");
-    pthread_mutex_unlock(&wc->lock_mutex);
-
-#endif
+    // Must run on the interpreter thread (Cocoa/GTK/WebView2 requirement).
+    if (!WebView_Pump_Create(wc)) return RXR_FALSE;
+    webview_bind(wc->w, "hello", hello, wc);
 
     RXA_HANDLE(frm, 1)       = hob;
     RXA_HANDLE_TYPE(frm, 1)  = hob->sym;
@@ -272,37 +158,29 @@ COMMAND cmd_webview_create(RXIFRM *frm, void *ctx) {
     return RXR_VALUE;
 }
 
-
-
 COMMAND cmd_webview_eval(RXIFRM *frm, void *ctx) {
     reb_webview_context *wc = ARG_WebView(1);
     char *str = ARG_String(2);
-    if (!wc || !wc->w) return RXR_FALSE;
-
-    webview_dispatch(wc->w, safe_eval_cb, strdup(str));
-
+    if (!wv_text(wc, WV_EVAL, str)) return RXR_FALSE;
     return RXR_UNSET;
 }
 
 COMMAND cmd_webview_set_title(RXIFRM *frm, void *ctx) {
     reb_webview_context *wc = ARG_WebView(1);
     char *str = ARG_String(2);
-    if (!wc || !wc->w) return RXR_FALSE;
-
-    webview_dispatch(wc->w, set_title_cb, strdup(str));
-
+    if (!wv_text(wc, WV_TITLE, str)) return RXR_FALSE;
     return RXR_UNSET;
 }
 
 COMMAND cmd_webview_set_size(RXIFRM *frm, void *ctx) {
     reb_webview_context *wc = ARG_WebView(1);
-    if (!wc || !wc->w) return RXR_FALSE;
+    if (!wc || !wc->w || wc->closed) return RXR_FALSE;
 
     wc->width  = (int)RXA_PAIR(frm, 2).x;
     wc->height = (int)RXA_PAIR(frm, 2).y;
     wc->hint   = (webview_hint_t)RXA_INT32(frm,3);
 
-    webview_dispatch(wc->w, set_size_cb, wc);
+    webview_set_size(wc->w, wc->width, wc->height, wc->hint);
 
     return RXR_UNSET;
 }
@@ -310,30 +188,21 @@ COMMAND cmd_webview_set_size(RXIFRM *frm, void *ctx) {
 COMMAND cmd_webview_set_html(RXIFRM *frm, void *ctx) {
     reb_webview_context *wc = ARG_WebView(1);
     char *str = ARG_String(2);
-    if (!wc || !wc->w) return RXR_FALSE;
-
-    webview_dispatch(wc->w, set_html_cb, strdup(str));
-
+    if (!wv_text(wc, WV_HTML, str)) return RXR_FALSE;
     return RXR_UNSET;
 }
 
 COMMAND cmd_webview_navigate(RXIFRM *frm, void *ctx) {
     reb_webview_context *wc = ARG_WebView(1);
     char *str = ARG_String(2);
-    if (!wc || !wc->w) return RXR_FALSE;
-
-    webview_dispatch(wc->w, navigate_cb, strdup(str));
-
+    if (!wv_text(wc, WV_NAVIGATE, str)) return RXR_FALSE;
     return RXR_UNSET;
 }
 
 COMMAND cmd_webview_init(RXIFRM *frm, void *ctx) {
     reb_webview_context *wc = ARG_WebView(1);
     char *str = ARG_String(2);
-    if (!wc || !wc->w) return RXR_FALSE;
-
-    webview_dispatch(wc->w, init_cb, strdup(str));
-
+    if (!wv_text(wc, WV_INIT, str)) return RXR_FALSE;
     return RXR_UNSET;
 }
 
@@ -341,17 +210,90 @@ COMMAND cmd_webview_close(RXIFRM *frm, void *ctx) {
     reb_webview_context *wc = ARG_WebView(1);
     if (!wc || !wc->w) return RXR_FALSE;
 
-    webview_dispatch(wc->w, terminate_cb, NULL);  // Dispatch terminate
-
-#ifdef _WIN32
-    DWORD wait_res = WaitForSingleObject((HANDLE)wc->thread, 5000);  // 5s timeout
-    CloseHandle((HANDLE)wc->thread);
-#else
-    pthread_join(wc->thread, NULL);
-    pthread_mutex_destroy(&wc->lock_mutex);
-    pthread_cond_destroy(&wc->lock_cond);
-#endif
-    wc->thread = 0;
-
+    WebView_Pump_Destroy(wc);
     return RXR_TRUE;
+}
+
+// Attaches a port to the device (the doorbell).
+COMMAND cmd_webview_doorbell_open(RXIFRM *frm, void *ctx) {
+    REBREQ *req = WEBVIEW_DEV_REQ(1);
+    if (!req) RETURN_ERROR(ERR_NO_PORT_STATE);
+    if (RL_DO_DEVICE(req, RDC_OPEN) < 0) RETURN_ERROR(ERR_DEVICE_FAIL);
+    return RXR_VALUE; // the port, unchanged
+}
+
+COMMAND cmd_webview_doorbell_close(RXIFRM *frm, void *ctx) {
+    REBREQ *req = WEBVIEW_DEV_REQ(1);
+    if (!req) RETURN_ERROR(ERR_NO_PORT_STATE);
+    if (RL_DO_DEVICE(req, RDC_CLOSE) < 0) RETURN_ERROR(ERR_DEVICE_FAIL);
+    return RXR_VALUE;
+}
+
+// Reports how many events are waiting behind the doorbell.
+COMMAND cmd_webview_doorbell_read(RXIFRM *frm, void *ctx) {
+    REBREQ *req = WEBVIEW_DEV_REQ(1);
+    if (!req) RETURN_ERROR(ERR_NO_PORT_STATE);
+    if (RL_DO_DEVICE(req, RDC_READ) < 0) RETURN_ERROR(ERR_DEVICE_FAIL);
+    RXA_INT64(frm, 1) = (i64)req->actual;
+    RXA_TYPE(frm, 1)  = RXT_INTEGER;
+    return RXR_VALUE;
+}
+
+/***********************************************************************
+**  poll-events
+**
+**  Pumps the native event loop and drains the extension's own queue into
+**  a block of event! values - the same shape as `poll-events` of the GUI
+**  extension. Each event names the webview handle it is about through the
+**  EVM_HANDLE model, so a handle crosses the boundary and the GC keeps it
+**  alive for as long as the event is held.
+**
+**  It never sleeps: sleeping is WAIT's job, and the device pumps from
+**  inside it. The pump here only makes a loop of a script's own work
+**  without WAIT's help.
+***********************************************************************/
+COMMAND cmd_webview_poll_events(RXIFRM *frm, void *ctx) {
+    REBSER *blk;
+    REBCNT  count, n, at = 0;
+    RXIARG  val;
+    REBEVT  ev;
+
+    WebView_Pump_Poll();
+
+    n = WebView_Queue_Dropped();
+    if (n) fprintf(stderr, "WebView: dropped %u events (queue full)\n", (unsigned)n);
+
+    count = WebView_Queue_Count();
+    blk = (REBSER*)RL_MAKE_BLOCK(count);
+    if (!blk) RETURN_ERROR(ERR_NO_BLOCK);
+
+    // RL_Set_Value may expand the block, and an expansion can collect - so
+    // the series is protected until it is safely stored in the frame.
+    RL_PROTECT_GC(blk, 1);
+
+    for (n = 0; n < count; n++) {
+        REBHOB *source;
+        REBCNT  type;
+
+        WebView_Queue_Get(n, &source, &type);
+
+        CLEARS(&ev);
+        ev.type  = (u8)type;
+        ev.model = EVM_HANDLE;      // what the GC follows
+        ev.hob   = source;
+        ev.flags = 0;               // `close` carries no position or code
+
+        // An event fits whole into the value slot, so it crosses by value.
+        CLEARS(&val);
+        COPY_MEM(&val, &ev, sizeof(ev));
+        RL_SET_VALUE(blk, at++, val, RXT_EVENT);
+    }
+
+    RL_PROTECT_GC(blk, 0);
+    WebView_Queue_Drain(count);
+
+    RXA_SERIES(frm, 1) = blk;
+    RXA_INDEX(frm, 1)  = 0;
+    RXA_TYPE(frm, 1)   = RXT_BLOCK;
+    return RXR_VALUE;
 }

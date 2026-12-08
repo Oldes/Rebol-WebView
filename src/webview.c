@@ -40,6 +40,8 @@ int Webview_Init(void) {
 	spec.set_path = WebViewHandle_set_path;
 	spec.mold     = WebViewHandle_mold;
 	Handle_WebView = RL_REGISTER_HANDLE_SPEC(cb_cast("webview-handle"), &spec, sizeof(spec));
+
+	WebView_Register_Device();
 	return Handle_WebView != 0;
 }
 
