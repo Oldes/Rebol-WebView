@@ -84,7 +84,7 @@ webview/close w1
 release w2
 
 ;-----------------------------------------------------------------------
-print-horizontal-line
+print-hline
 prin as-yellow "TEST RESULT: "
 print either errors == 0 [as-green "OK"][as-red "FAILED!"]
 quit/return errors

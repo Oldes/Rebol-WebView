@@ -29,6 +29,10 @@ RL_LIB *RL;
 // header (from the spec's `c-header:`), defined here.
 REBCNT Handle_WebView = 0;
 
+#ifndef NOT_FOUND
+#define NOT_FOUND ((REBCNT)-1)
+#endif
+
 // Returns plain TRUE/FALSE, NOT an RXR_* code.
 int Webview_Init(void) {
 	REBHSP spec;
@@ -40,9 +44,14 @@ int Webview_Init(void) {
 	spec.set_path = WebViewHandle_set_path;
 	spec.mold     = WebViewHandle_mold;
 	Handle_WebView = RL_REGISTER_HANDLE_SPEC(cb_cast("webview-handle"), &spec, sizeof(spec));
+	// A failure is NOT_FOUND, not 0. Keep 0 as "not registered".
+	if (Handle_WebView == NOT_FOUND) {
+		Handle_WebView = 0;
+		return FALSE;
+	}
 
 	WebView_Register_Device();
-	return Handle_WebView != 0;
+	return TRUE;
 }
 
 
