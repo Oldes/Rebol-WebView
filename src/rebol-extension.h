@@ -1,7 +1,7 @@
 ////////////////////////////////////////////////////////////////////////
 // File: rebol-extension.h
 // Home: https://github.com/Oldes/Rebol3/
-// Date: 30-Nov-2026/15:24:36
+// Date: 5-Dec-2026/16:36
 // Note: This file is amalgamated from these sources:
 //
 //       reb-c.h
@@ -921,8 +921,8 @@ enum encoding_opts {
 ************************************************************************
 **
 **  Title: Extension Types (Isolators)
-**  Build: 3.22.20
-**  Date:  30-Nov-2026
+**  Build: 3.22.21
+**  Date:  5-Dec-2026
 **  File:  ext-types.h
 **
 **  AUTO-GENERATED FILE - Do not modify. (From: make-boot.reb)
@@ -940,38 +940,45 @@ enum REBOL_Ext_Types
 	RXT_INTEGER,                  // 5
 	RXT_DECIMAL,                  // 6
 	RXT_PERCENT,                  // 7
-	RXT_CHAR = 10,                // 8
-	RXT_PAIR,                     // 9
-	RXT_TUPLE,                    // 10
-	RXT_TIME,                     // 11
-	RXT_DATE,                     // 12
-	RXT_WORD = 16,                // 13
-	RXT_SET_WORD,                 // 14
-	RXT_GET_WORD,                 // 15
-	RXT_LIT_WORD,                 // 16
-	RXT_REFINEMENT,               // 17
-	RXT_ISSUE,                    // 18
-	RXT_STRING = 24,              // 19
-	RXT_FILE,                     // 20
-	RXT_EMAIL,                    // 21
-	RXT_REF,                      // 22
-	RXT_URL,                      // 23
-	RXT_TAG,                      // 24
-	RXT_BLOCK = 32,               // 25
-	RXT_PAREN,                    // 26
-	RXT_PATH,                     // 27
-	RXT_SET_PATH,                 // 28
-	RXT_GET_PATH,                 // 29
-	RXT_LIT_PATH,                 // 30
-	RXT_BINARY = 40,              // 31
-	RXT_BITSET,                   // 32
-	RXT_VECTOR,                   // 33
-	RXT_IMAGE,                    // 34
-	RXT_OBJECT = 48,              // 35
-	RXT_MODULE,                   // 36
-	RXT_PORT,                     // 37
-	RXT_STRUCT = 54,              // 38
-	RXT_EVENT,                    // 39
+	RXT_MONEY = 8,                // 8
+	RXT_CHAR = 10,                // 9
+	RXT_PAIR,                     // 10
+	RXT_TUPLE,                    // 11
+	RXT_TIME,                     // 12
+	RXT_DATE,                     // 13
+	RXT_WORD = 16,                // 14
+	RXT_SET_WORD,                 // 15
+	RXT_GET_WORD,                 // 16
+	RXT_LIT_WORD,                 // 17
+	RXT_REFINEMENT,               // 18
+	RXT_ISSUE,                    // 19
+	RXT_DATATYPE = 22,            // 20
+	RXT_TYPESET,                  // 21
+	RXT_STRING = 24,              // 22
+	RXT_FILE,                     // 23
+	RXT_EMAIL,                    // 24
+	RXT_REF,                      // 25
+	RXT_URL,                      // 26
+	RXT_TAG,                      // 27
+	RXT_BLOCK = 32,               // 28
+	RXT_PAREN,                    // 29
+	RXT_PATH,                     // 30
+	RXT_SET_PATH,                 // 31
+	RXT_GET_PATH,                 // 32
+	RXT_LIT_PATH,                 // 33
+	RXT_HASH = 38,                // 34
+	RXT_MAP,                      // 35
+	RXT_BINARY = 40,              // 36
+	RXT_BITSET,                   // 37
+	RXT_VECTOR,                   // 38
+	RXT_IMAGE,                    // 39
+	RXT_OBJECT = 48,              // 40
+	RXT_MODULE,                   // 41
+	RXT_PORT,                     // 42
+	RXT_ERROR,                    // 43
+	RXT_STRUCT = 54,              // 44
+	RXT_EVENT,                    // 45
+	RXT_UNSUPPORTED = 63,         // 46
     RXT_MAX
 };
 
@@ -1560,6 +1567,7 @@ enum {
 	SER_SIZEP= 1<<11,   // Series is protected from length modification only (e.g. sliced series)
 	SER_HASH = 1<<12,   // Block series has a hash table of its values in the series link (hash!)
 	SER_SHARE= 1<<13,   // Frame word list is (or was) used by more frames (copy it before modification)
+	SER_MAP  = 1<<14,   // Block series holds the key/value pairs of a map! (its link is the map's hash table, if any)
 };
 
 #define SERIES_SET_FLAG(s, f) (SERIES_FLAGS(s) |=  (f))
@@ -1599,6 +1607,9 @@ enum {
 #define HASH_COUNT(hser)     ((hser)->size)
 // Number of live (not removed) entries of a map (stored in its hash table's size field)
 #define MAP_LIVE_COUNT(hser) ((hser)->size)
+
+#define MAP_SERIES(s)        SERIES_SET_FLAG(s, SER_MAP)
+#define IS_MAP_SERIES(s)     SERIES_GET_FLAG(s, SER_MAP)
 
 #define TRAP_PROTECT(s) if (IS_PROTECT_SERIES(s)) Trap0(RE_PROTECTED)
 #define TRAP_FIXED_SIZE(s) if (IS_FIXED_SIZE(s)) Trap0(RE_FIXED_SIZED_SERIES)
@@ -2368,6 +2379,68 @@ typedef struct Reb_Handle {
 #define  UNMARK_HOB(h)         ((h)->flags &= ~HANDLE_CONTEXT_MARKED)
 #define MARK_HANDLE_CONTEXT(v) (MARK_HOB(VAL_HANDLE_CTX(v)))
 
+
+/***********************************************************************
+**
+**	CHECKSUM METHOD - a digest in the checksum registry
+**
+***********************************************************************/
+
+enum Checksum_Flags {
+	CHECKSUM_FINAL_KEEPS_STATE = 1 << 0, // final does not modify the state (no copy is made for it)
+	CHECKSUM_REPLACE           = 1 << 1, // registration may replace a built-in method of the same name
+};
+#define CHECKSUM_KNOWN_FLAGS (CHECKSUM_FINAL_KEEPS_STATE | CHECKSUM_REPLACE)
+
+typedef struct rebol_checksum_spec {
+	u32  digest_size;  // result size in bytes, 1..CHECKSUM_MAX_SIZE
+	u32  ctx_size;     // state size in bytes, allocated by the core
+	u32  block_size;   // HMAC block size, 1..CHECKSUM_MAX_SIZE; 0 = no HMAC
+	u32  flags;        // Checksum_Flags
+	void (*init)  (void *ctx);
+	void (*update)(void *ctx, REBYTE *data, REBCNT len);
+	void (*final) (void *ctx, REBYTE *digest);
+} REBCSP;
+
+#define CHECKSUM_MAX_SIZE 128
+
+
+/***********************************************************************
+**
+**	CIPHER - a cipher registered for the crypt port
+**
+***********************************************************************/
+
+enum Cipher_Flags {
+	CIPHER_REPLACE = 1 << 0,  // registration may replace a built-in cipher of the same name
+};
+#define CIPHER_KNOWN_FLAGS (CIPHER_REPLACE)
+#define CIPHER_MAX_TAG 16
+
+typedef struct rebol_cipher_spec {
+	u32  ctx_size;    // state size, allocated (zeroed) and freed by the core
+	u32  key_size;    // exact key length in bytes (at most 32; 64 with XTS builds)
+	u32  iv_min;      // accepted IV/nonce lengths in bytes (0 = none), at most 16
+	u32  iv_max;
+	u32  block_size;  // 0 = stream cipher; else only whole blocks are passed (at most 16)
+	u32  tag_size;    // AEAD: tag length (at most 16); 0 = not AEAD
+	u32  flags;       // Cipher_Flags
+	int  (*init)  (void *ctx, const REBYTE *key, const REBYTE *iv, u32 iv_len, int encrypt);
+	int  (*aad)   (void *ctx, const REBYTE *data, u32 len);           // AEAD: required
+	int  (*update)(void *ctx, const REBYTE *in, u32 len, REBYTE *out); // out gets len bytes
+	int  (*finish)(void *ctx, REBYTE *tag, u32 tag_len);              // AEAD: required
+	void (*free)  (void *ctx);                                        // optional
+	int  (*lengths)(void *ctx, u32 aad_len, u32 data_len, u32 tag_len); // optional: whole message at once
+} REBCIS;
+
+enum Cipher_Errors {         // a callback may return these to name the parameter at fault
+	CIPHER_ERR_KEY = 1,      // key refused (beyond its length)
+	CIPHER_ERR_IV,           // IV refused (beyond its length range)
+	CIPHER_ERR_TAG_LENGTH,
+	CIPHER_ERR_AAD_LENGTH,
+};                           // any other nonzero result is reported as `algorithm`
+
+
 /***********************************************************************
 **
 **	LIBRARY -- External library management structures
@@ -2632,8 +2705,8 @@ typedef struct Reb_All {
 ************************************************************************
 **
 **  Title: Event Types
-**  Build: 3.22.20
-**  Date:  30-Nov-2026
+**  Build: 3.22.21
+**  Date:  5-Dec-2026
 **  File:  reb-evtypes.h
 **
 **  AUTO-GENERATED FILE - Do not modify. (From: make-boot.reb)
@@ -2868,7 +2941,7 @@ typedef union rxi_arg_val {
 		};
 		REBCNT type;      // Handle's name (symbol)
 		REBFLG flags:16;  // Handle_Flags
-		REBCNT index:16;  // Index into Reb_Handle_Spec value
+		REBCNT index:16;  // reserved (unused, always 0)
 	} handle;
 	struct {
 		// keeping the same layout how it was before (first byte is size)
@@ -2893,6 +2966,7 @@ typedef union rxi_arg_val {
 		i64 time;   // nanoseconds, NO_TIME if none
 		i32 date;   // REBYMD bits
 	} datetime;
+	deci money;   // money! - 12 bytes, see sys-deci.h
 } RXIARG;
 
 // For direct access to arg array:
@@ -2950,6 +3024,7 @@ typedef struct rxi_struct_info {
 #define RXA_INT32(f,n)          (i32)(RXA_ARG(f,n).int64)
 #define RXA_UINT64(f,n)         (RXA_ARG(f,n).uint64)
 #define RXA_DEC64(f,n)          (RXA_ARG(f,n).dec64)
+#define RXA_MONEY(f,n)          (RXA_ARG(f,n).money)
 #define RXA_LOGIC(f,n)          (RXA_ARG(f,n).int32a)
 #define RXA_CHAR(f,n)           (RXA_ARG(f,n).int32a)
 #define RXA_TIME(f,n)           (RXA_ARG(f,n).int64)
@@ -2964,11 +3039,11 @@ typedef struct rxi_struct_info {
 #define RXA_OBJECT(f,n)         (RXA_ARG(f,n).addr)
 #define RXA_MODULE(f,n)         (RXA_ARG(f,n).addr)
 #define RXA_PORT(f,n)           (RXA_ARG(f,n).addr)
+#define RXA_ERROR(f,n)          ((REBSER *)RXA_ARG(f,n).addr)  // error! object frame (read with RL_Get_Field)
 #define RXA_HANDLE(f,n)         (RXA_ARG(f,n).handle.ptr)
 #define RXA_HANDLE_CONTEXT(f,n) (RXA_ARG(f,n).handle.hob)
 #define RXA_HANDLE_TYPE(f,n)    (RXA_ARG(f,n).handle.type)
 #define RXA_HANDLE_FLAGS(f,n)   (RXA_ARG(f,n).handle.flags)
-#define RXA_HANDLE_INDEX(f,n)   (RXA_ARG(f,n).handle.index)
 #define RXA_IMAGE(f,n)          (RXA_ARG(f,n).image)
 #define RXA_IMAGE_BITS(f,n)     ((REBYTE *)RL_SERIES((RXA_ARG(f,n).image), RXI_SER_DATA))
 #define RXA_IMAGE_WIDTH(f,n)    (RXA_ARG(f,n).width)
@@ -2991,6 +3066,8 @@ typedef struct rxi_struct_info {
 #define RXA_VECTOR_SERIES(f,n)  (RXA_ARG(f,n).vector.series)
 #define RXA_VECTOR_INDEX(f,n)   (RXA_ARG(f,n).vector.index)
 #define RXA_VECTOR_INFO(f,n)    (RXA_ARG(f,n).vector.info)
+#define RXA_VECTOR_STRUCT_INFO(f,n,e,i)  (RL_VECTOR_STRUCT_INFO(&RXA_ARG(f,n), (e), (i), sizeof(RXISTRU)))
+#define RXA_MAKE_STRUCT_VECTOR(f,n,id,cols,rows)  (RL_MAKE_STRUCT_VECTOR(&RXA_ARG(f,n), (id), (cols), (rows)))
 
 // Events cross by value, so these just read and write the fields in place.
 // The union member holding a pointer (req/port/ser) is deliberately NOT
@@ -3012,6 +3089,13 @@ typedef struct rxi_struct_info {
 #define RXA_SET_EVENT_HANDLE(f,n,h) \
 	(RXA_EVENT_MODEL(f,n) = EVM_HANDLE, RXA_EVENT_HANDLE(f,n) = (h))
 
+#define RXA_DATATYPE(f,n)   (RXA_ARG(f,n).int32a)  // RXT_ code of a datatype! argument
+#define RXA_TYPESET(f,n)    (RXA_ARG(f,n).uint64)  // set of RXT_ codes: bit n = code n
+
+// Types without an RXT code (functions...) share the RXT_UNSUPPORTED bit,
+// which converts back to all of them.
+#define RXI_TYPESET_HAS(bits, rxt)  ((((u64)(bits)) >> (rxt)) & 1)
+
 // Command function return values:
 enum rxi_return {
 	RXR_UNSET,
@@ -3022,8 +3106,9 @@ enum rxi_return {
 	RXR_VALUE,
 	RXR_BLOCK,
 	RXR_ERROR,
-	RXR_BAD_ARGS,
+	RXR_BAD_ARGS,     // raise script/invalid-arg with the message in slot 1 (like RXR_ERROR)
 	RXR_NO_COMMAND,
+	RXR_ERROR_VALUE,  // raise the error! in slot 1 (RXA_TYPE must be RXT_ERROR)
 };
 
 // Used with RXI_SERIES_INFO:
@@ -3035,7 +3120,8 @@ enum {
 	RXI_SER_LEFT,	// units free in series (past tail)
 };
 
-// Vector info
+// Vector info. BITS, SIGNED and FLOAT describe numeric elements only;
+// for a vector of structs use RL_Vector_Struct_Info.
 #define RXI_VEC_TYPE_MASK   0x00000003
 #define RXI_VEC_SIGN_MASK   0x00000004
 #define RXI_VEC_FLOAT_MASK  0x00000008
@@ -3048,13 +3134,17 @@ enum {
 #define RXI_VECTOR_ROWS(info)   ((REBCNT)(info) >> RXI_VEC_ROWS_SHIFT)
 #define RXI_VECTOR_COLS(tail, info) \
 	(RXI_VECTOR_ROWS(info) ? ((REBCNT)(tail) / RXI_VECTOR_ROWS(info)) : 0)
+#define RXI_VECTOR_IS_STRUCT(info) (RXI_VECTOR_TYPE(info) == VTSTRUCT)
 
 // Error Codes (returned in result value from some API functions):
 enum {
 	RXE_NO_ERROR,
-	RXE_NO_WORD,	// the word cannot be found (e.g. in an object)
-	RXE_NOT_FUNC,	// the value is not a function (for callback)
-	RXE_BAD_ARGS,	// function arguments to not match
+	RXE_NO_WORD,    // the word cannot be found (e.g. in an object)
+	RXE_NOT_FUNC,   // the value is not a function (for callback)
+	RXE_BAD_ARGS,   // function arguments to not match
+	RXE_FAILED,     // the callback raised an error (see system/state/last-error)
+	RXE_THROWN,     // a THROW, BREAK, RETURN... escaped the callback
+	RXE_BAD_RESULT, // the callback returned a type extensions cannot receive
 };
 
 // Flags of RL_Form_Value (masks - combine them with |):
@@ -3630,8 +3720,8 @@ enum {
 ************************************************************************
 **
 **  Title: REBOL Host and Extension API
-**  Build: 3.22.20
-**  Date:  30-Nov-2026
+**  Build: 3.22.21
+**  Date:  5-Dec-2026
 **  File:  reb-lib.reb
 **
 **  AUTO-GENERATED FILE - Do not modify. (From: make-reb-lib.reb)
@@ -3643,7 +3733,7 @@ enum {
 // for compatiblity with the reb-lib DLL (using RL_Version.)
 #define RL_VER 3
 #define RL_REV 22
-#define RL_UPD 20
+#define RL_UPD 21
 
 // Bumped ONLY when an existing RL_API function's signature/semantics
 // change in a way that breaks old extension binaries calling it - i.e.
@@ -3658,9 +3748,11 @@ enum {
 // method. This is concrete, not abstract. The macro below uses struct
 // sizes to inform the developer that something is wrong.
 #if defined(__LP64__) || defined(__LLP64__)
-#define CHECK_STRUCT_ALIGN (sizeof(REBREQ) == 120 && sizeof(REBEVT) == 16)
+#define CHECK_STRUCT_ALIGN (sizeof(REBREQ) == 120 && sizeof(REBEVT) == 16 \
+                         && sizeof(RXIARG) == 16 && sizeof(REBHOB) == 24)
 #else
-#define CHECK_STRUCT_ALIGN (sizeof(REBREQ) == 96 && sizeof(REBEVT) == 12)
+#define CHECK_STRUCT_ALIGN (sizeof(REBREQ) == 96  && sizeof(REBEVT) == 12 \
+                         && sizeof(RXIARG) == 16 && sizeof(REBHOB) == 16)
 #endif
 
 // Function entry points for reb-lib (used for MACROS below):
@@ -3693,7 +3785,7 @@ typedef struct rebol_ext_api {
 	REBYTE *(*word_string)(u32 word);
 	u32 (*find_word)(u32 *words, u32 word);
 	REBUPT (*series)(REBSER *series, REBCNT what);
-	REBU32 (*get_char)(REBSER *series, u32 index);
+	REBU32 (*get_char)(REBSER *series, u32 index, u32 *next);
 	u32 (*set_char)(REBSER *series, u32 index, u32 chr);
 	int (*get_value_resolved)(REBSER *series, u32 index, RXIARG *result);
 	int (*get_value)(REBSER *series, u32 index, RXIARG *result);
@@ -3725,6 +3817,14 @@ typedef struct rebol_ext_api {
 	REBREQ *(*port_state)(REBSER *port, REBCNT device);
 	int (*do_device)(REBREQ *req, REBCNT command);
 	REBINT (*form_value)(REBSER *dst, RXIARG val, REBCNT type, REBCNT limit, REBCNT flags);
+	REBFLG (*vector_struct_info)(RXIARG *vec, REBCNT n, RXISTRU *out, u32 out_size);
+	int (*make_struct_vector)(RXIARG *out, REBCNT id, REBINT cols, REBINT rows);
+	double (*money_to_decimal)(RXIARG *arg);
+	void (*decimal_to_money)(RXIARG *out, double d);
+	REBFLG (*make_error)(RXIARG *out, const REBYTE *type, const REBYTE *id, RXIARG *args);
+	REBCNT (*register_checksum)(const REBYTE *name, REBCSP *spec, u32 spec_size);
+	REBCNT (*register_cipher)(const REBYTE *name, REBCIS *spec, u32 spec_size);
+	int (*random_bytes)(void *ctx, REBYTE *dest, size_t length);
 } RL_LIB;
 
 #ifndef API_EXPORT
@@ -3748,6 +3848,10 @@ typedef struct rebol_ext_api {
 #endif
 
 RXIEXT const char *RX_Init(int opts, RL_LIB *lib);
+// Called once when the interpreter is disposed, after all handles of the
+// extension were freed and after the interpreter's memory is gone: release
+// only your own (native) resources, do not use the RL_ API. Then the library
+// is closed. The return value is ignored.
 RXIEXT int RX_Quit(int opts);
 RXIEXT int RX_Call(int cmd, RXIFRM *frm, void *data);
 RXIEXT int RX_Abi(void);
@@ -3833,14 +3937,15 @@ extern RL_LIB *RL;  // is passed to the RX_Init() function
 /*
 **	void RL_Reset(void)
 **
-**	Reset REBOL (not implemented)
+**	Does nothing (kept for the function table).
 **
 **	Returns:
 **		nothing
 **	Arguments:
 **		none
 **	Notes:
-**		Intended to reset the REBOL interpreter.
+**		It used to reset the data stack - fatal when called from an
+**		extension, while its command is running.
 **
 */
 
@@ -3891,7 +3996,7 @@ extern RL_LIB *RL;  // is passed to the RX_Init() function
 **	Load a string and evaluate the resulting block.
 **
 **	Returns:
-**		The datatype of the result.
+**		The datatype of the result (RXT_UNSUPPORTED for a type extensions cannot receive).
 **	Arguments:
 **		text - A null terminated UTF-8 (or ASCII) string to transcode
 **			into a block and evaluate.
@@ -3924,17 +4029,20 @@ extern RL_LIB *RL;  // is passed to the RX_Init() function
 /*
 **	int RL_Do_Block(REBSER *blk, REBCNT flags, RXIARG *result)
 **
-**	Evaluate a block. (not implemented)
+**	Evaluate a block (from its head).
 **
 **	Returns:
-**		The datatype of the result or zero if error in the encoding.
+**		The datatype of the result; -RXT_ERROR when the evaluation raised
+**		an error or a throw escaped it (result then holds the error!,
+**		which is also stored in system/state/last-error); 0 when blk is
+**		not a block.
 **	Arguments:
 **		blk - A pointer to the block series
 **		flags - set to zero for now
-**		result - value returned from evaluation
+**		result - value returned from evaluation (may be NULL)
 **	Notes:
-**		Not implemented. Contact Carl on R3 Chat if you think you
-**		could use it for something.
+**		An error never unwinds through the caller's C code. HALT and QUIT
+**		still stop the evaluation as usual.
 **
 */
 
@@ -4125,9 +4233,10 @@ extern RL_LIB *RL;  // is passed to the RX_Init() function
 **		rows: number of rows; 1 for an unshaped (plain) vector
 **	Notes:
 **		Contents are zero-filled. The element type and row count are
-**		encoded together in `out->vector.info`; use the VECT_* macros
-**		rather than unpacking it by hand. The VT* numbering is part of
-**		the extension ABI and must not be reordered.
+**		encoded together in `out->vector.info`; use the RXI_VECTOR_*
+**		macros (reb-ext.h) rather than unpacking it by hand.
+**		The VT* numbering is part of the extension ABI and must not
+**		be reordered.
 **
 **		A vector with more than one row is length-locked, matching
 **		vectors shaped from Rebol: rows travel with the value while the
@@ -4164,21 +4273,24 @@ extern RL_LIB *RL;  // is passed to the RX_Init() function
 /*
 **	int RL_Get_String(REBSER *series, u32 index, void **str, REBOOL needs_wide)
 **
-**	Obtain a pointer into a string (bytes or unicode).
+**	Obtain a pointer into a string, as UTF-8 bytes or as wide (UTF-16) units.
 **
 **	Returns:
-**		The length and type of string. When len > 0, string is unicode.
-**		When len < 0, string is bytes.
+**		The length and kind of the string: len < 0 means -len UTF-8 bytes,
+**		len > 0 means len 16-bit units (REBUNI).
 **  Arguments:
 **		series - string series pointer
-**		index - index from beginning (zero-based)
-**		str   - pointer to first character
-**		needs_wide - unicode string is required, converts if needed
+**		index - index from beginning (zero-based, in bytes for UTF-8)
+**		str   - receives a pointer to the first byte or unit
+**		needs_wide - a wide string is required
 **	Notes:
-**		If the len is less than zero, then the string is optimized to
-**		codepoints (chars) 255 or less for ASCII and LATIN-1 charsets.
-**		Strings are allowed to move in memory. Therefore, you will want
-**		to make a copy of the string if needed.
+**		Strings are UTF-8, and without needs_wide the pointer is into the
+**		series itself. With needs_wide it points into a temporary UTF-16
+**		copy (terminated, in native byte order; characters past U+FFFF are
+**		surrogate pairs), which is not referenced by anything and lives only
+**		until the next garbage collection. The caller's series is never
+**		changed. Strings are allowed to move in memory, so copy the data if
+**		it is needed later.
 */
 
 #define RL_GET_UTF8_STRING(a,b,c)   RL->get_utf8_string(a,b,c)
@@ -4197,7 +4309,9 @@ extern RL_LIB *RL;  // is passed to the RX_Init() function
 **		Strings are allowed to move in memory. Therefore, you will want
 **		to make a copy of the string if needed.
 **
-**	This function should be DEPRECATED! All strings should be UTF-8 encoded now.
+**	All strings are UTF-8, so the pointer is into the series itself; only
+**	a (temporary) wide series is converted, into a copy which lives until
+**	the next garbage collection.
 */
 
 #define RL_MAP_WORD(a)              RL->map_word(a)
@@ -4281,37 +4395,39 @@ extern RL_LIB *RL;  // is passed to the RX_Init() function
 **		Invalid what arg nums will return zero.
 */
 
-#define RL_GET_CHAR(a,b)            RL->get_char(a,b)
+#define RL_GET_CHAR(a,b,c)          RL->get_char(a,b,c)
 /*
-**	REBU32 RL_Get_Char(REBSER *series, u32 index)
+**	REBU32 RL_Get_Char(REBSER *series, u32 index, u32 *next)
 **
-**	Get a character from UTF8 encoded string.
+**	Get a character from a string.
 **
 **	Returns:
-**		A Unicode character point from string. If index is
-**		at or past the tail, a -1 is returned.
+**		The Unicode code point at index, or -1 (NOT_FOUND) when index is
+**		at or past the tail, or inside a character.
 **	Arguments:
 **		series - string series pointer
-**		index - zero based index of character
+**		index - zero based byte index of the character (UTF-8)
+**		next  - receives the index of the following character (may be NULL)
 **	Notes:
-**		This function works for byte and unicoded strings.
-**		The maximum size of a Unicode char is determined by
-**		R3 build options. The default is 16 bits.
+**		Invalid UTF-8 is returned as U+FFFD. A (temporary) wide series is
+**		indexed by units.
 */
 
 #define RL_SET_CHAR(a,b,c)          RL->set_char(a,b,c)
 /*
 **	u32 RL_Set_Char(REBSER *series, u32 index, u32 chr)
 **
-**	Set a character into a byte or unicode string.
+**	Store a character into a string.
 **
 **	Returns:
-**		The index passed as an argument.
+**		The byte index after the stored character, or -1 (NOT_FOUND) when
+**		refused: index inside a character, chr not a valid code point, a
+**		protected series, or a size change of a fixed-size series.
 **	Arguments:
-**		series - string series pointer
-**		index - where to store the character. If past the tail,
-**			the string will be auto-expanded by one and the char
-**			will be appended.
+**		series - string series pointer (UTF-8)
+**		index - zero based byte index of the character to replace; at or
+**			past the tail, the character is appended
+**		chr   - the Unicode code point
 */
 
 #define RL_GET_VALUE_RESOLVED(a,b,c) RL->get_value_resolved(a,b,c)
@@ -4322,6 +4438,7 @@ extern RL_LIB *RL;  // is passed to the RX_Init() function
 **
 **	Returns:
 **		Datatype of value or zero if index is past tail.
+**		(RXT_UNSUPPORTED for a type extensions cannot receive)
 **	Arguments:
 **		series - block series pointer
 **		index - index of the value in the block (zero based)
@@ -4335,7 +4452,7 @@ extern RL_LIB *RL;  // is passed to the RX_Init() function
 **	Get a value from a block.
 **
 **	Returns:
-**		Datatype of value or zero if index is past tail.
+**		Datatype of value (RXT_UNSUPPORTED for a type extensions cannot receive), or zero if index is past tail.
 **	Arguments:
 **		series - block series pointer
 **		index - index of the value in the block (zero based)
@@ -4349,12 +4466,18 @@ extern RL_LIB *RL;  // is passed to the RX_Init() function
 **	Set a value in a block.
 **
 **	Returns:
-**		TRUE if index past end and value was appended to tail of block.
+**		TRUE if index past end and value was appended to tail of block,
+**		FALSE if an existing value was replaced,
+**		-1 if refused: a protected series, an append to a fixed-size one,
+**		a map's key or a value of a removed key (only values of existing
+**		keys may be set in a map), or an invalid value.
 **	Arguments:
 **		series - block series pointer
 **		index - index of the value in the block (zero based)
 **		val  - new value for field
 **		type - datatype of value
+**	Notes:
+**		A map's series also holds removed entries (with a none value).
 */
 
 #define RL_WORDS_OF_OBJECT(a)       RL->words_of_object(a)
@@ -4379,7 +4502,8 @@ extern RL_LIB *RL;  // is passed to the RX_Init() function
 **	Get a field value (context variable) of an object.
 **
 **	Returns:
-**		Datatype of value or zero if word is not found in the object.
+**		Datatype of value (RXT_UNSUPPORTED for a type extensions cannot receive),
+**		or zero if the word is not found.
 **	Arguments:
 **		obj  - object pointer (e.g. from RXA_OBJECT)
 **		word - global word identifier (integer)
@@ -4408,7 +4532,8 @@ extern RL_LIB *RL;  // is passed to the RX_Init() function
 **	Evaluate a REBOL callback function, either synchronous or asynchronous.
 **
 **	Returns:
-**		Sync callback: type of the result; async callback: true if queued
+**		Sync callback: type of the result, or 0 with the RXE_ code in cbi->result
+**		Async callback: true if queued (false: the cbi is the caller's to free)
 **	Arguments:
 **		cbi - callback information including special option flags,
 **			object pointer (where function is located), function name
@@ -4486,8 +4611,8 @@ extern RL_LIB *RL;  // is passed to the RX_Init() function
 **	Stores handle's specification (required data size and optional free callback.
 **
 **	Returns:
-**		symbol id of the word (whether found or new)
-**		or NOT_FOUND if handle with give ID is already registered.
+**		symbol id of the word (whether found or new), or NOT_FOUND when
+**		the name is invalid or registered with another size or free_func.
 **	Arguments:
 **		name      - handle's name as a c-string (length is being detected)
 **		size      - size of needed memory to handle
@@ -4546,9 +4671,11 @@ extern RL_LIB *RL;  // is passed to the RX_Init() function
 **  It's an extended version of old RL_Register_Handle function.
 **
 **	Returns:
-**		symbol id of the word (whether found or new)
-**		or NOT_FOUND if handle with give ID is already registered,
-**		or when spec has fields this core does not know (see below).
+**		symbol id of the word (whether found or new), or NOT_FOUND when
+**		the name is invalid, is registered with another spec, the spec has
+**		fields this core does not know (see below), or there is no memory.
+**		The same spec registered again (e.g. the extension loaded twice)
+**		returns the same id.
 **	Arguments:
 **		name      - handle's name as a c-string (length is being detected)
 **		spec      - Handle's specification:
@@ -4840,6 +4967,162 @@ extern RL_LIB *RL;  // is passed to the RX_Init() function
 **		another mold is in progress (e.g. from a handle's mold callback).
 */
 
+#define RL_VECTOR_STRUCT_INFO(a,b,c,d) RL->vector_struct_info(a,b,c,d)
+/*
+**	REBFLG RL_Vector_Struct_Info(RXIARG *vec, REBCNT n, RXISTRU *out, u32 out_size)
+**
+**	Describe an element of a vector of structs.
+**
+**	Returns:
+**		TRUE when element n exists. FALSE when it does not, or when the
+**		value is not a vector of structs.
+**	Arguments:
+**		vec      - vector argument as received in a command frame
+**		n        - element, counted from the vector's index (zero based)
+**		out      - filled like RL_Struct_Info: data of element n, size,
+**		           count, id, flags and the field list
+**		out_size - sizeof(RXISTRU) as the caller sees it
+**	Notes:
+**		For a vector of structs (even an empty one, or with n past its
+**		tail) the spec fields are filled; data only for an existing
+**		element. An element is a struct view into the vector's series:
+**		series + offset (index + n) * size + id, which RL_Struct_Info
+**		accepts. Vectors of structs never hold Rebol values.
+*/
+
+#define RL_MAKE_STRUCT_VECTOR(a,b,c,d) RL->make_struct_vector(a,b,c,d)
+/*
+**	int RL_Make_Struct_Vector(RXIARG *out, REBCNT id, REBINT cols, REBINT rows)
+**
+**	Allocate a new vector of structs of an already registered specification.
+**
+**	Returns:
+**		1 on success, 0 on failure (`out` is then left untouched): unknown
+**		spec id, a spec holding Rebol values or larger than 255 bytes, cols
+**		negative, rows less than 1 or too large, or no memory.
+**	Arguments:
+**		out:  RXIARG to receive the vector (series, index and info)
+**		id:   spec id of the element (e.g. RXISTRU.id of a struct argument)
+**		cols: number of elements per row (0 makes an empty vector)
+**		rows: number of rows; 1 for an unshaped (plain) vector
+**	Notes:
+**		Elements are zero-filled. Like RL_Make_Vector, the result is GC
+**		protected only as a recent allocation - return it right away.
+*/
+
+#define RL_MONEY_TO_DECIMAL(a)      RL->money_to_decimal(a)
+/*
+**	double RL_Money_To_Decimal(RXIARG *arg)
+**
+**	Convert a money! argument to a decimal.
+**
+**	Returns:
+**		The amount as a decimal (it may lose precision), 0.0 when arg is NULL.
+**	Arguments:
+**		arg - money! argument as received in a command frame
+*/
+
+#define RL_DECIMAL_TO_MONEY(a,b)    RL->decimal_to_money(a,b)
+/*
+**	void RL_Decimal_To_Money(RXIARG *out, double d)
+**
+**	Store a decimal into an argument as a money! value.
+**
+**	Returns:
+**		nothing
+**	Arguments:
+**		out - argument to receive the value; set its type to RXT_MONEY
+**		d   - the amount
+*/
+
+#define RL_MAKE_ERROR(a,b,c,d)      RL->make_error(a,b,c,d)
+/*
+**	REBFLG RL_Make_Error(RXIARG *out, const REBYTE *type, const REBYTE *id, RXIARG *args)
+**
+**	Make an error of system/catalog/errors, to be raised with RXR_ERROR_VALUE.
+**
+**	Returns:
+**		TRUE when made, FALSE for an unknown type or id, an id of another
+**		category, a throw (code 0) category, or invalid arguments.
+**	Arguments:
+**		out  - receives the error! (set its type to RXT_ERROR)
+**		type - category name, like "script" or "access"
+**		id   - error id, like "invalid-arg"
+**		args - up to 3 arguments in callback layout (RXI_COUNT and
+**		       RXI_TYPE in element 0, values from element 1), or NULL
+**	Notes:
+**		The arguments are read before out is written, so out may be one
+**		of the frame slots they come from.
+*/
+
+#define RL_REGISTER_CHECKSUM(a,b,c) RL->register_checksum(a,b,c)
+/*
+**	REBCNT RL_Register_Checksum(const REBYTE *name, REBCSP *spec, u32 spec_size)
+**
+**	Registers a digest method for CHECKSUM, its /with (HMAC), the checksum
+**	port and FILE-CHECKSUM; the name is added to system/catalog/checksums.
+**
+**	Returns:
+**		symbol id of the name, or NOT_FOUND when refused: an invalid name,
+**		the name of an integer checksum (adler32, crc24, crc32, tcp, hash),
+**		a built-in method without CHECKSUM_REPLACE, a name registered with
+**		another spec, an invalid spec, fields this core does not know set,
+**		or no memory. The same spec registered again returns the same id.
+**	Arguments:
+**		name      - the method's name as a c-string
+**		spec      - digest_size (1..128), ctx_size, block_size (0 = no HMAC,
+**		            else digest_size..128), flags and the init, update and
+**		            final callbacks (all required)
+**		spec_size - sizeof(REBCSP) as the caller sees it
+**	Notes:
+**		The state (ctx_size bytes) is allocated by the core and is 8-byte
+**		aligned; a method needing more must align inside it. Unless
+**		CHECKSUM_FINAL_KEEPS_STATE is set, final is called on a copy of the
+**		state, so it may destroy it. A built-in replaced with CHECKSUM_REPLACE
+**		stays replaced for the rest of the session.
+*/
+
+#define RL_REGISTER_CIPHER(a,b,c)   RL->register_cipher(a,b,c)
+/*
+**	REBCNT RL_Register_Cipher(const REBYTE *name, REBCIS *spec, u32 spec_size)
+**
+**	Registers a cipher for the crypt port; the name is added to
+**	system/catalog/ciphers.
+**
+**	Returns:
+**		symbol id of the name, or NOT_FOUND when refused: an invalid name,
+**		a built-in cipher without CIPHER_REPLACE, a name registered with
+**		another spec, an invalid spec, fields this core does not know set,
+**		no memory, or a build without the crypt port. The same spec
+**		registered again returns the same id.
+**	Arguments:
+**		name      - the cipher's name as a c-string
+**		spec      - sizes, flags and callbacks (see REBCIS)
+**		spec_size - sizeof(REBCIS) as the caller sees it
+**	Notes:
+**		The core checks the key and IV lengths, buffers whole blocks,
+**		routes the first aad-length bytes to aad, zero-pads the last block
+**		on TAKE, and appends the tag (encrypting) or holds it back from the
+**		input and compares it in constant time (decrypting). Output READ
+**		before TAKE is not authenticated yet.
+*/
+
+#define RL_RANDOM_BYTES(a,b,c)      RL->random_bytes(a,b,c)
+/*
+**	int RL_Random_Bytes(void *ctx, REBYTE *dest, size_t length)
+**
+**	Fills dest with cryptographically secure random bytes.
+**	Returns:
+**		0 on success, nonzero on failure; never raises a Rebol error.
+**	Arguments:
+**		ctx     - unused, pass NULL (the shared CTR-DRBG is always used)
+**		dest    - destination bytes
+**		length  - number of bytes
+**	Notes:
+**		Has the signature of the mbedtls f_rng callback, so it may be
+**		passed directly where mbedtls expects a random generator.
+*/
+
 
 
 #define RL_MAKE_BINARY(s) RL_MAKE_STRING(s, FALSE)
@@ -4874,7 +5157,7 @@ RL_API u32 *RL_Map_Words(REBSER *series);
 RL_API REBYTE *RL_Word_String(u32 word);
 RL_API u32 RL_Find_Word(u32 *words, u32 word);
 RL_API REBUPT RL_Series(REBSER *series, REBCNT what);
-RL_API REBU32 RL_Get_Char(REBSER *series, u32 index);
+RL_API REBU32 RL_Get_Char(REBSER *series, u32 index, u32 *next);
 RL_API u32 RL_Set_Char(REBSER *series, u32 index, u32 chr);
 RL_API int RL_Get_Value_Resolved(REBSER *series, u32 index, RXIARG *result);
 RL_API int RL_Get_Value(REBSER *series, u32 index, RXIARG *result);
@@ -4906,6 +5189,14 @@ RL_API int RL_Register_Device(REBDEV *dev, u32 dev_size);
 RL_API REBREQ *RL_Port_State(REBSER *port, REBCNT device);
 RL_API int RL_Do_Device(REBREQ *req, REBCNT command);
 RL_API REBINT RL_Form_Value(REBSER *dst, RXIARG val, REBCNT type, REBCNT limit, REBCNT flags);
+RL_API REBFLG RL_Vector_Struct_Info(RXIARG *vec, REBCNT n, RXISTRU *out, u32 out_size);
+RL_API int RL_Make_Struct_Vector(RXIARG *out, REBCNT id, REBINT cols, REBINT rows);
+RL_API double RL_Money_To_Decimal(RXIARG *arg);
+RL_API void RL_Decimal_To_Money(RXIARG *out, double d);
+RL_API REBFLG RL_Make_Error(RXIARG *out, const REBYTE *type, const REBYTE *id, RXIARG *args);
+RL_API REBCNT RL_Register_Checksum(const REBYTE *name, REBCSP *spec, u32 spec_size);
+RL_API REBCNT RL_Register_Cipher(const REBYTE *name, REBCIS *spec, u32 spec_size);
+RL_API int RL_Random_Bytes(void *ctx, REBYTE *dest, size_t length);
 
 #endif
 
@@ -4956,6 +5247,24 @@ RL_API REBINT RL_Form_Value(REBSER *dst, RXIARG val, REBCNT type, REBCNT limit, 
 // Return type of every command function. The dispatch table requires
 // them all to share this signature; see the generated commands table.
 #define COMMAND int
+
+// Raise an error of system/catalog/errors, with frame slot n as its arg1
+// (0 for none). An unknown type/id raises command-fail with the id text.
+#define RETURN_ERROR_ID(type, id, n) do {                                        \
+	RXIARG a_[2] = {{0}};                                                        \
+	RXI_COUNT(a_) = 0;                                                           \
+	if (n) { a_[1] = RXA_ARG(frm, n); RXI_COUNT(a_) = 1; RXI_TYPE(a_, 1) = RXA_TYPE(frm, n); } \
+	if (!RL_MAKE_ERROR(&RXA_ARG(frm, 1), (const REBYTE*)(type), (const REBYTE*)(id), a_)) \
+		RETURN_ERROR(id);                                                        \
+	RXA_TYPE(frm, 1) = RXT_ERROR;                                                \
+	return RXR_ERROR_VALUE;                                                      \
+} while (0)
+
+// Returns script/invalid-arg described by a null terminated C string.
+// Same rules as RETURN_ERROR: slot 1 must hold the message, not a value,
+// so never return RXR_BAD_ARGS without setting it.
+#define RETURN_BAD_ARGS(msg) \
+	do { RXA_SERIES(frm, 1) = (REBSER*)(msg); return RXR_BAD_ARGS; } while(0)
 
 
 /***********************************************************************
