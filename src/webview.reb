@@ -36,6 +36,7 @@ handles: [
 		"WebView handle"
 		;NAME        GET      SET    DESCRIPTION
 		closed       logic!   none   "True once the window is closed - by the user or the script"
+		calls        block!   none   "JavaScript calls waiting for a reply: [name id args ...]; args is a JSON array"
 	]
 ]
 
@@ -79,6 +80,18 @@ commands: [
 		"Injects JavaScript code to be executed immediately upon loading a page"
 		webview [handle!] "webview instance"
 		code    [string!] "JS code to be executed before window.onload"
+	]
+	bind: [
+		"Makes window.<name>(...) in the page call Rebol (as `custom` events, read from the handle's `calls`)"
+		webview [handle!] "webview instance"
+		name    [string!] "JS function name"
+	]
+	reply: [
+		"Settles the promise of a JavaScript call"
+		webview [handle!] "webview instance"
+		id      [string!] "id of the call (from `calls`)"
+		result  [string!] "result as JSON"
+		/error  "reject the promise instead"
 	]
 	close: [
 		"Destroys a webview instance and closes the native window"

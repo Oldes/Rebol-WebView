@@ -20,8 +20,19 @@
 // a pointer to it (see WebViewHandle_free). It must outlive the handle, because
 // the native callbacks keep it until the window is destroyed - which happens
 // later, outside of the GC (see WebView_Bury).
+struct reb_webview_context;
+
+// A name bound with `bind` (window.<name>(...) in the page). Owned by the
+// window's context and freed with it, because the native callback keeps it.
+typedef struct wv_binding {
+    struct wv_binding          *next;
+    struct reb_webview_context *wc;
+    char                       *name;
+} WVBIND;
+
 typedef struct reb_webview_context {
     struct reb_webview_context *next_dead; // link in the list of windows to destroy
+    WVBIND           *bindings;  // names bound with `bind`
     webview_t         w;
     REBHOB           *hob;       // the handle events about this window name (NULL once freed)
     int               debug;

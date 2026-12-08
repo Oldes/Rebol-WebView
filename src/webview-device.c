@@ -51,6 +51,7 @@ static int Open_Windows = 0;
 typedef struct {
     REBHOB *source;     // the webview handle the event is about
     REBCNT  type;       // an EVT_* code (the core's own vocabulary)
+    WVCALL *call;       // EVT_CUSTOM: the JS call; else NULL
 } WVEVT;
 
 static WVEVT   Queue[WV_QUEUE_SIZE];
@@ -68,7 +69,51 @@ void WebView_Queue_Event(REBHOB *source, REBCNT type) {
     evt = &Queue[Head & WV_QUEUE_MASK];
     evt->source = source;
     evt->type   = type;
+    evt->call   = NULL;
     Head++;
+}
+
+void WebView_Free_Call(WVCALL *call) {
+    if (!call) return;
+    free(call->name);
+    free(call->id);
+    free(call->req);
+    free(call);
+}
+
+static char *Copy_Text(const char *s) {
+    size_t len = strlen(s) + 1;
+    char *copy = (char*)malloc(len);
+    if (copy) memcpy(copy, s, len);
+    return copy;
+}
+
+// Queues a call of a bound JS function as a `custom` event. Runs inside the
+// pump, so the strings are copied with malloc - no Rebol series are made
+// here; `poll-events` converts them. Returns FALSE when it was not queued,
+// so the caller can reject the JS promise instead of leaving it pending.
+int WebView_Queue_Call(REBHOB *source, const char *name, const char *id, const char *req) {
+    WVCALL *call;
+    WVEVT  *evt;
+
+    if (!source) return FALSE;
+    if (QUEUE_COUNT() >= WV_QUEUE_SIZE) { Dropped++; return FALSE; }
+
+    call = (WVCALL*)calloc(1, sizeof(WVCALL));
+    if (!call) return FALSE;
+    call->name = Copy_Text(name);
+    call->id   = Copy_Text(id);
+    call->req  = Copy_Text(req ? req : "[]");
+    if (!call->name || !call->id || !call->req) {
+        WebView_Free_Call(call);
+        return FALSE;
+    }
+    evt = &Queue[Head & WV_QUEUE_MASK];
+    evt->source = source;
+    evt->type   = EVT_CUSTOM;
+    evt->call   = call;
+    Head++;
+    return TRUE;
 }
 
 REBCNT WebView_Queue_Count(void) {
@@ -76,13 +121,15 @@ REBCNT WebView_Queue_Count(void) {
 }
 
 // Event `n` of the queue (0 = oldest) without removing it.
-void WebView_Queue_Get(REBCNT n, REBHOB **source, REBCNT *type) {
+void WebView_Queue_Get(REBCNT n, REBHOB **source, REBCNT *type, WVCALL **call) {
     WVEVT *evt = &Queue[(Tail + n) & WV_QUEUE_MASK];
     *source = evt->source;
     *type   = evt->type;
+    *call   = evt->call;
 }
 
 // Removes the `count` oldest events; the queue may ring the doorbell again.
+// Their calls now belong to the caller (`poll-events` frees them).
 void WebView_Queue_Drain(REBCNT count) {
     Tail += count;
     Rung = FALSE;
@@ -104,6 +151,7 @@ void WebView_Purge_Events(REBHOB *source) {
     for (n = 0; n < count; n++) {
         WVEVT *evt = &Queue[(Tail + n) & WV_QUEUE_MASK];
         if (evt->source != source) kept[keep++] = *evt;
+        else WebView_Free_Call(evt->call);
     }
     for (n = 0; n < keep; n++) Queue[n] = kept[n];
     Tail = 0;
@@ -159,6 +207,13 @@ void WebView_Destroy_Dead(void) {
         reb_webview_context *wc = Dead;
         Dead = wc->next_dead;
         WebView_Pump_Destroy(wc);   // no-op when `close` destroyed it already
+        // The native window is gone, so nothing can call the bindings now.
+        while (wc->bindings) {
+            WVBIND *b = wc->bindings;
+            wc->bindings = b->next;
+            free(b->name);
+            free(b);
+        }
         free(wc);
     }
 }

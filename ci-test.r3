@@ -123,6 +123,41 @@ unless all [
     ++ errors
 ]
 print-hline
+
+;-----------------------------------------------------------------------
+print as-yellow "JavaScript calls a bound function and gets Rebol's reply."
+got: copy []
+unless all [
+    handle? w: webview/create
+    webview/bind w "rebol"
+    not webview/bind w "rebol"                 ;; already bound
+    block? w/calls
+    unset? webview/set-html w {<script>
+        window.rebol(1, 2).then(r => window.rebol("got", r));
+    </script>}
+    (
+        ;; answer the first call with the sum; the page then reports it back
+        loop 100 [
+            foreach evt webview/poll-events [
+                if evt/type = 'custom [
+                    foreach [name id args] take/all w/calls [
+                        repend got [name args]
+                        if args = "[1,2]" [webview/reply w id "3"]
+                    ]
+                ]
+            ]
+            if 4 = length? got [break]
+            wait 0.05
+        ]
+        true
+    )
+    got = ["rebol" "[1,2]" "rebol" {["got",3]}]
+    webview/close w
+][
+    print as-red ["JS -> Rebol calls failed! Got:" mold got]
+    ++ errors
+]
+print-hline
 ] ;; either no-display?
 
 prin as-yellow "TEST RESULT: "

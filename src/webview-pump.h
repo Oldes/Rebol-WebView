@@ -35,10 +35,20 @@ void WebView_Mark_Opened(reb_webview_context *wc);   // sets wc->closed = 0
 void WebView_Mark_Closed(reb_webview_context *wc);   // idempotent, no event
 void WebView_User_Closed(reb_webview_context *wc);   // + queues a `close` event
 
+// A call of a bound JS function, copied out of the pump (C strings, malloc'd).
+// Owned by the queue until `poll-events` takes it and frees it.
+typedef struct {
+    char *name;   // the bound name
+    char *id;     // webview's id of the call, for `reply`
+    char *req;    // the arguments as a JSON array
+} WVCALL;
+
 // Event queue (webview-device.c): written by the pump, drained by `poll-events`.
 void   WebView_Queue_Event(REBHOB *source, REBCNT type);
+int    WebView_Queue_Call(REBHOB *source, const char *name, const char *id, const char *req);
+void   WebView_Free_Call(WVCALL *call);
 REBCNT WebView_Queue_Count(void);
-void   WebView_Queue_Get(REBCNT n, REBHOB **source, REBCNT *type);
+void   WebView_Queue_Get(REBCNT n, REBHOB **source, REBCNT *type, WVCALL **call);
 void   WebView_Queue_Drain(REBCNT count);
 REBCNT WebView_Queue_Dropped(void);
 void   WebView_Purge_Events(REBHOB *source);

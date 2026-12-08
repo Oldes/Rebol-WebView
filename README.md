@@ -63,6 +63,26 @@ never waits will not see its windows respond.
 * Releasing a handle (or losing the last reference to it) closes its window;
   the native window is destroyed at the next `wait`.
 
+## Calling Rebol from JavaScript
+
+`bind` makes a JS function in the page which calls Rebol. Each call returns a
+promise and arrives as a `custom` event; the call itself waits in the window's
+`calls` block as `name id args`, where `args` is a JSON array of the arguments.
+`reply` settles the promise with a JSON result (`/error` rejects it):
+
+```rebol
+webview/bind w "add"
+webview/set-html w {<script>add(1, 2).then(r => document.body.innerText = r)</script>}
+webview/do-events w func [event][
+    if event/type = 'custom [
+        foreach [name id args] take/all w/calls [
+            args: load-json args
+            webview/reply w id to-json args/1 + args/2
+        ]
+    ]
+]
+```
+
 ## Extension commands:
 
 
@@ -104,6 +124,18 @@ Injects JavaScript code to be executed immediately upon loading a page
 * `webview` `[handle!]` webview instance
 * `code` `[string!]` JS code to be executed before window.onload
 
+#### `bind` `:webview` `:name`
+Makes window.<name>(...) in the page call Rebol (as `custom` events, read from the handle's `calls`)
+* `webview` `[handle!]` webview instance
+* `name` `[string!]` JS function name
+
+#### `reply` `:webview` `:id` `:result`
+Settles the promise of a JavaScript call
+* `webview` `[handle!]` webview instance
+* `id` `[string!]` id of the call (from `calls`)
+* `result` `[string!]` result as JSON
+* `/error` reject the promise instead
+
 #### `close` `:webview`
 Destroys a webview instance and closes the native window
 * `webview` `[handle!]` webview instance
@@ -131,6 +163,7 @@ Pumps the native event loop and returns a block of event! values
 ```rebol
 ;Refinement       Gets                Sets                          Description
 /closed           logic!              none                          "True once the window is closed - by the user or the script"
+/calls            block!              none                          "JavaScript calls waiting for a reply: [name id args ...]; args is a JSON array"
 ```
 
 

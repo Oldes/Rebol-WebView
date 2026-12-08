@@ -48,16 +48,37 @@ int WebViewHandle_mold(REBHOB *hob, REBSER *str) {
 }
 
 
-// JS -> native callback (bound as `hello`) ///////////////////////////////
-// Runs inside the pump, on the interpreter thread.
-static void hello(const char *id, const char *req, void *arg) {
-    trace("hello....");
-    //context_t *context = (context_t *)arg;
-    //// Imagine that params->req is properly parsed or use your own JSON parser.
-    //long direction = strtol(req + 1, NULL, 10);
-    //char result[10] = {0};
-    //(void)sprintf(result, "%ld", context->count += direction);
-    //webview_return(context->w, id, 0, result);
+// JS -> Rebol calls ////////////////////////////////////////////////////
+// Called for window.<name>(...) of a name bound with `bind`. Runs inside the
+// pump, so the call is only queued (as a `custom` event); Rebol reads it from
+// the handle's `calls` and answers with `reply`. A call which cannot be
+// queued is rejected at once, so the JS promise does not wait forever.
+static void on_call(const char *id, const char *req, void *arg) {
+    WVBIND *b = (WVBIND*)arg;
+    reb_webview_context *wc = b->wc;
+
+    if (wc->closed || !wc->w) return;   // being destroyed - nobody to answer
+    if (!WebView_Queue_Call(wc->hob, b->name, id, req))
+        webview_return(wc->w, id, 1, "\"WebView: the call could not be queued\"");
+}
+
+// Appends a C string to a block as a Rebol string.
+static void Append_Text(REBSER *blk, const char *s) {
+    REBLEN  len = (REBLEN)strlen(s);
+    REBSER *str = (REBSER*)RL_MAKE_STRING(len, FALSE);
+    const REBYTE *p;
+    RXIARG  val;
+
+    memcpy(SERIES_DATA(str), s, len);
+    SERIES_TAIL(str) = len;
+    SERIES_DATA(str)[len] = 0;
+    for (p = (const REBYTE*)s; *p; p++) {
+        if (*p & 0x80) { UTF8_SERIES(str); break; }  // not only ASCII
+    }
+    CLEARS(&val);
+    val.series = str;
+    val.index  = 0;
+    RL_SET_VALUE(blk, SERIES_TAIL(blk), val, RXT_STRING);
 }
 
 
@@ -123,6 +144,12 @@ int WebViewHandle_get_path(REBHOB *hob, REBCNT word, REBCNT *type, RXIARG *arg) 
         *type = RXT_LOGIC;
         arg->int32a = (!wc || wc->closed);   // no context: released
         break;
+    case W_WEBVIEW_ARG_CALLS:
+        if (!hob->series) return PE_NONE;
+        *type = RXT_BLOCK;                   // the block itself, so it can be taken from
+        arg->series = hob->series;
+        arg->index  = 0;
+        break;
     default:
         return PE_BAD_SELECT;
     }
@@ -169,7 +196,9 @@ COMMAND cmd_webview_create(RXIFRM *frm, void *ctx) {
         return RXR_FALSE;
     }
     HOB_WebView_Slot(hob) = wc;
-    webview_bind(wc->w, "hello", hello, wc);
+    // Calls of bound JS functions waiting for Rebol (see `calls`). Kept
+    // in the hob's series, so the GC marks it for as long as the handle lives.
+    hob->series = (REBSER*)RL_MAKE_BLOCK(8);
 
     RXA_HANDLE(frm, 1)       = hob;
     RXA_HANDLE_TYPE(frm, 1)  = hob->sym;
@@ -225,6 +254,34 @@ COMMAND cmd_webview_init(RXIFRM *frm, void *ctx) {
     char *str = ARG_String(2);
     if (!wv_text(wc, WV_INIT, str)) return RXR_FALSE;
     return RXR_UNSET;
+}
+
+COMMAND cmd_webview_bind(RXIFRM *frm, void *ctx) {
+    reb_webview_context *wc = ARG_WebView(1);
+    WVBIND *b;
+
+    if (!wc || !wc->w || wc->closed) return RXR_FALSE;
+    b = (WVBIND*)calloc(1, sizeof(WVBIND));
+    if (!b) return RXR_FALSE;
+    b->wc   = wc;
+    b->name = (char*)malloc(strlen(ARG_String(2)) + 1);
+    if (b->name) strcpy(b->name, ARG_String(2));
+    // Refused also for a name bound already.
+    if (!b->name || webview_bind(wc->w, b->name, on_call, b) != WEBVIEW_ERROR_OK) {
+        free(b->name);
+        free(b);
+        return RXR_FALSE;
+    }
+    b->next = wc->bindings;
+    wc->bindings = b;
+    return RXR_TRUE;
+}
+
+COMMAND cmd_webview_reply(RXIFRM *frm, void *ctx) {
+    reb_webview_context *wc = ARG_WebView(1);
+    if (!wc || !wc->w || wc->closed) return RXR_FALSE;
+    return webview_return(wc->w, ARG_String(2), RXA_REF(frm, 4) ? 1 : 0, ARG_String(3))
+        == WEBVIEW_ERROR_OK ? RXR_TRUE : RXR_FALSE;
 }
 
 COMMAND cmd_webview_close(RXIFRM *frm, void *ctx) {
@@ -302,14 +359,26 @@ COMMAND cmd_webview_poll_events(RXIFRM *frm, void *ctx) {
     for (n = 0; n < count; n++) {
         REBHOB *source;
         REBCNT  type;
+        WVCALL *call;
 
-        WebView_Queue_Get(n, &source, &type);
+        WebView_Queue_Get(n, &source, &type, &call);
+        if (call) {
+            // The call itself goes to the handle's `calls`; the event only
+            // tells the script to look there. No evaluation happens in this
+            // command, so the new strings cannot be collected meanwhile.
+            if (source->series) {
+                Append_Text(source->series, call->name);
+                Append_Text(source->series, call->id);
+                Append_Text(source->series, call->req);
+            }
+            WebView_Free_Call(call);
+        }
 
         CLEARS(&ev);
         ev.type  = (u8)type;
         ev.model = EVM_HANDLE;      // what the GC follows
         ev.hob   = source;
-        ev.flags = 0;               // `close` carries no position or code
+        ev.flags = 0;               // no position or code
 
         // An event fits whole into the value slot, so it crosses by value.
         CLEARS(&val);
