@@ -206,27 +206,29 @@ static DEVICE_CMD Read_WebView(REBREQ *req) {
 // carries the port SERIES (EVM_PORT), which is what the GC marks, so the
 // port cannot be collected while the event is queued. RL_Event appends;
 // RL_Update_Event would silently overwrite an unhandled event of another port.
-static void Signal_WebView(void) {
+// Returns TRUE when the event was posted.
+static REBOOL Signal_WebView(void) {
     REBEVT evt;
 
     // No port means nobody asked to be woken: a loop of a script's own that
     // drives `poll-events` needs no event at all.
-    if (!Webview_Dev_Port || !Webview_Dev_Port->port) return;
+    if (!Webview_Dev_Port || !Webview_Dev_Port->port) return FALSE;
 
     CLEARS(&evt);
     evt.type  = EVT_PENDING;
     evt.model = EVM_PORT;
     evt.port  = (REBSER*)Webview_Dev_Port->port;
-    RL_EVENT(&evt);
+    return RL_EVENT(&evt) ? TRUE : FALSE;
 }
 
-// TRUE exactly once per batch: on the first poll which finds the queue
-// non-empty, and not again until `poll-events` has drained it. Asked HERE,
-// not from the producers - see the note at the top.
-static REBOOL Ring_Doorbell(void) {
-    if (QUEUE_COUNT() == 0 || Rung) return FALSE;
-    Rung = TRUE;
-    return TRUE;
+// Rings once per batch: on the first poll which finds the queue non-empty,
+// and not again until `poll-events` has drained it. Asked HERE, not from the
+// producers - see the note at the top. Counts as rung only when the event
+// was really posted, so a port opened later, or a full event queue, gets
+// another try on the next poll.
+static void Ring_Doorbell(void) {
+    if (QUEUE_COUNT() == 0 || Rung) return;
+    Rung = Signal_WebView();
 }
 
 static DEVICE_CMD Poll_WebView(REBREQ *dr) {
@@ -244,7 +246,7 @@ static DEVICE_CMD Poll_WebView(REBREQ *dr) {
         WebView_Pump_Poll();
     }
     // Also when the last window is gone: its `close` event is still waiting.
-    if (Ring_Doorbell()) Signal_WebView();
+    Ring_Doorbell();
     return DR_DONE;
 }
 
