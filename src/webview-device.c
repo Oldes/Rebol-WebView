@@ -323,6 +323,9 @@ DEFINE_DEV(Dev_WebView, "Rebol WebView device", 1, WebView_Dev_Cmds, RDC_MAX, 0)
 int WebView_Register_Device(void) {
     // DEFINE_DEV leaves flags zeroed, so ask for polling before registering.
     SET_FLAG(Dev_WebView.flags, RDO_AUTO_POLL);
+    // Pumped also during a long evaluation (from the evaluator, between two
+    // steps), so the windows keep repainting. Poll_WebView only queues.
+    SET_FLAG(Dev_WebView.flags, RDO_POLL_EVAL);
     Webview_Dev_Id = RL_REGISTER_DEVICE(&Dev_WebView, sizeof(REBDEV));
     // A failure is a negative RDR_* code, not 0. Keep 0 as "not registered",
     // so the doorbell commands can refuse instead of using a bogus id.

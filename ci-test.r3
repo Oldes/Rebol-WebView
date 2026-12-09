@@ -187,6 +187,39 @@ unless all [
     ++ errors
 ]
 print-hline
+
+;-----------------------------------------------------------------------
+print as-yellow "Windows are pumped also during a long evaluation (no WAIT)."
+;; The page calls `ping` every 10ms. Its calls reach the queue only when the
+;; native event loop runs - here only the evaluator's device poll runs it.
+pinged: none
+unless all [
+    handle? w: webview/create
+    webview/bind w "ping"
+    unset? webview/set-html w {<script>setInterval(() => window.ping(1), 10);</script>}
+    (   ;; wait until the page runs, then empty the queue
+        loop 100 [
+            webview/poll-events
+            unless empty? w/calls [pinged: true  break]
+            wait 0.05
+        ]
+        webview/poll-events
+        clear w/calls
+        true
+    )
+    pinged
+    (   ;; half a second of evaluation without any WAIT
+        t: now/precise
+        until [0:0:0.5 < difference now/precise t]
+        true
+    )
+    0 < webview/doorbell-read webview/event-port   ;; calls queued meanwhile
+    webview/close w
+][
+    print as-red "Windows were not pumped during evaluation!"
+    ++ errors
+]
+print-hline
 ] ;; either no-display?
 
 prin as-yellow "TEST RESULT: "

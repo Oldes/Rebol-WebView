@@ -1,7 +1,7 @@
 ////////////////////////////////////////////////////////////////////////
 // File: rebol-extension.h
 // Home: https://github.com/Oldes/Rebol3/
-// Date: 5-Dec-2026/16:36
+// Date: 9-Dec-2026/8:39:04
 // Note: This file is amalgamated from these sources:
 //
 //       reb-c.h
@@ -922,7 +922,7 @@ enum encoding_opts {
 **
 **  Title: Extension Types (Isolators)
 **  Build: 3.22.21
-**  Date:  5-Dec-2026
+**  Date:  9-Dec-2026
 **  File:  ext-types.h
 **
 **  AUTO-GENERATED FILE - Do not modify. (From: make-boot.reb)
@@ -2706,7 +2706,7 @@ typedef struct Reb_All {
 **
 **  Title: Event Types
 **  Build: 3.22.21
-**  Date:  5-Dec-2026
+**  Date:  9-Dec-2026
 **  File:  reb-evtypes.h
 **
 **  AUTO-GENERATED FILE - Do not modify. (From: make-boot.reb)
@@ -3398,6 +3398,7 @@ enum {
 	// Options:
 	RDO_MUST_INIT = 16,	// Do not allow auto init (manual init required)
 	RDO_AUTO_POLL,	// Poll device, even if no requests (e.g. interrupts)
+	RDO_POLL_EVAL,	// Poll device also during evaluation; its RDC_POLL must only queue (never evaluate)
 };
 
 // REBOL Request Flags (bitnums):
@@ -3721,7 +3722,7 @@ enum {
 **
 **  Title: REBOL Host and Extension API
 **  Build: 3.22.21
-**  Date:  5-Dec-2026
+**  Date:  9-Dec-2026
 **  File:  reb-lib.reb
 **
 **  AUTO-GENERATED FILE - Do not modify. (From: make-reb-lib.reb)
