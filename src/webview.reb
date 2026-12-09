@@ -2,7 +2,7 @@ REBOL [
 	Title:   "Rebol WebView Extension"
 	Name:    webview
 	Version: 0.1.0
-	Needs:   3.22.5
+	Needs:   3.22.21
 	Author:  @Oldes
 	License: MIT
 	Url:     https://github.com/Oldes/Rebol-WebView

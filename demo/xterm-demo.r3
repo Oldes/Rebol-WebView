@@ -1,6 +1,6 @@
 Rebol [
 	Title:   "Rebol/WebView - Rebol console in xterm.js"
-	Needs:   3.22.5
+	Needs:   3.22.21
 	Purpose: {
 		The Rebol REPL running in a terminal (xterm.js) in a WebView window.
 		`system/ports/input` and `system/ports/output` are a port of the

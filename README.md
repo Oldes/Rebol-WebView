@@ -2,7 +2,7 @@
 
 # Rebol/WebView
 
-[WebView](https://github.com/webview/webview) extension for [Rebol3](https://github.com/Oldes/Rebol3) (version 3.22.5+). Embeds native WebView windows (Windows WebView2, macOS WKWebView, Linux WebKitGTK) into Rebol, enabling HTML/JS/CSS rendering and interaction with Rebol. Supports window creation, navigation, HTML/JS evaluation, title and size setting, and window events.
+[WebView](https://github.com/webview/webview) extension for [Rebol3](https://github.com/Oldes/Rebol3) (version 3.22.21+). Embeds native WebView windows (Windows WebView2, macOS WKWebView, Linux WebKitGTK) into Rebol, enabling HTML/JS/CSS rendering and interaction with Rebol. Supports window creation, navigation, HTML/JS evaluation, title and size setting, and window events.
 
 Currently a work in progress on Linux/macOS support.
 
@@ -43,8 +43,11 @@ webview/close w1
 ## Windows and events
 
 All windows live on the interpreter's own thread. Their native event loop is
-pumped while the script is in `wait` (or calls `poll-events`), so a script which
-never waits will not see its windows respond.
+pumped while the script is in `wait` (or calls `poll-events`), and - with a
+Rebol version which polls devices during evaluation (`RDO_POLL_EVAL`) - also
+every 50ms while code is evaluated. So the windows keep repainting and resizing
+during a long computation; calls and events from them are only queued then,
+and handled once the script asks for them.
 
 * When the user closes a window, a `close` event is queued. Its `source` is the
   window's handle. Events are collected with `poll-events`, which returns a
@@ -62,6 +65,9 @@ never waits will not see its windows respond.
   when its handle was released. Closing a window from the script queues no event.
 * Releasing a handle (or losing the last reference to it) closes its window;
   the native window is destroyed at the next `wait`.
+* `focus` brings a window to the front and moves the keyboard focus into its
+  page. The focus a new window gets may be lost when its page loads, so call it
+  once the page is ready (for example from the page's first call to Rebol).
 
 ## Calling Rebol from JavaScript
 
@@ -82,6 +88,41 @@ webview/do-events w func [event][
     ]
 ]
 ```
+
+### Interrupting an evaluation
+
+A function bound with `bind/escape` is not a call: it interrupts the running
+evaluation instead, the same way as CTRL+C in the console. It works while Rebol
+is busy, because the windows are pumped also during evaluation. Its promise
+resolves to `null` at once and nothing is queued in `calls`.
+
+```rebol
+webview/bind/escape w "interrupt"
+;; in the page: window.interrupt() stops a long running evaluation
+```
+
+The REPL reports an interrupted evaluation as `(interrupted)`; a script can
+catch it with `catch/quit`, which returns it as an error with `id: 'halt`.
+
+## Demo: the Rebol console in a window
+
+[`demo/xterm-demo.r3`](demo/xterm-demo.r3) runs the Rebol REPL in a terminal
+([xterm.js](https://xtermjs.org), bundled in `demo/xterm/`) in a WebView window.
+The terminal is a port which is both `system/ports/input` and
+`system/ports/output`: the REPL's line editor takes its keys from it
+(`read-key`) and writes to it, `print` output goes to it, and `ask`/`input`
+read from it. So everything works as in a real console - multi-line input, TAB
+completion, history, `ask-password` (shown as `*`) - and:
+
+* `show image` displays an image inline (an `image!`, or PNG/JPEG/GIF data or
+  file), e.g. one drawn with the Blend2D or AGG extension:
+  `show draw 200x200 [fill red circle 100x100 80]`
+* CTRL+C interrupts a running evaluation (through a `bind/escape` function),
+  CTRL+V pastes (pasted text is processed at once), CTRL+C with a selection copies.
+* The menu in the top right corner (or CTRL +/-/0) changes the font size.
+
+It needs a Rebol version with output redirection through `system/ports/output`,
+`read-key` from `system/ports/input` and device polling during evaluation.
 
 ## Extension commands:
 
@@ -124,25 +165,8 @@ Injects JavaScript code to be executed immediately upon loading a page
 * `webview` `[handle!]` webview instance
 * `code` `[string!]` JS code to be executed before window.onload
 
-#### `bind` `:webview` `:name`
-Makes window.<name>(...) in the page call Rebol (as `custom` events, read from the handle's `calls`)
-* `webview` `[handle!]` webview instance
-* `name` `[string!]` JS function name
-* `/escape` Calling it interrupts the running evaluation instead (like CTRL+C in the console)
-
-#### `reply` `:webview` `:id` `:result`
-Settles the promise of a JavaScript call
-* `webview` `[handle!]` webview instance
-* `id` `[string!]` id of the call (from `calls`)
-* `result` `[string!]` result as JSON
-* `/error` reject the promise instead
-
 #### `close` `:webview`
 Destroys a webview instance and closes the native window
-* `webview` `[handle!]` webview instance
-
-#### `focus` `:webview`
-Brings the window to the front and moves the keyboard focus into its page
 * `webview` `[handle!]` webview instance
 
 #### `doorbell-open` `:port`
@@ -168,7 +192,6 @@ Pumps the native event loop and returns a block of event! values
 ```rebol
 ;Refinement       Gets                Sets                          Description
 /closed           logic!              none                          "True once the window is closed - by the user or the script"
-/calls            block!              none                          "JavaScript calls waiting for a reply: [name id args ...]; args is a JSON array"
 ```
 
 
