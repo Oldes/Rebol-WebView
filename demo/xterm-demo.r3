@@ -154,9 +154,14 @@ page: {<!doctype html>
 		if (data.length > 1 && data[0] === '\x1b') return [];  // not used
 		return Array.from(data, c => c.codePointAt(0));  // chars, also pasted text
 	};
+	// Rebol tells when it waits for keys. While it does not (it evaluates),
+	// Ctrl+C interrupts the evaluation instead of being a key.
+	let idle = false;
+	window.rebolIdle = () => { idle = true; };
 	term.onData(data => {
+		if (data === '\x03' && !idle) { interrupt(); return; }
 		const k = toKeys(data);
-		if (k.length) keys(k);
+		if (k.length) { idle = false; keys(k); }
 	});
 	term.focus();
 	// Typing goes to the terminal whenever the window is activated.
@@ -177,6 +182,7 @@ page: reword page reduce [
 ;; Keys from the page, waiting to be taken by the REPL.
 key-queue: copy []
 cols: rows: 0                          ;; the terminal size, from the page
+told-idle?: false                      ;; the page knows that Rebol waits for keys
 echo?: true                            ;; off while `input/hide` reads
 
 ;; Removes the first key from the queue and returns it as a char or a key
@@ -198,7 +204,7 @@ pump: does [
 	webview/poll-events
 	foreach [name id args] take/all w/calls [
 		switch name [
-			"keys"     [append key-queue first load-json args]
+			"keys"     [append key-queue first load-json args  told-idle?: false]
 			"termSize" [set [cols rows] load-json args]
 		]
 		webview/reply w id "null"
@@ -233,6 +239,10 @@ sys/make-scheme [
 		;; so e.g. pasted text is written to the terminal at once.
 		;; (`all` is the refinement here, so `lib/all` would be the function.)
 		take: function [port /all][
+			if lib/all [empty? key-queue  not told-idle?][
+				webview/eval w "rebolIdle();"  ;; Ctrl+C is a key now
+				set 'told-idle? true           ;; (a set-word would be local here)
+			]
 			while [empty? key-queue][
 				pump
 				if w/closed [return #"^C"]    ;; ends the REPL
@@ -299,6 +309,7 @@ webview/set-title w "Rebol console"
 webview/set-size  w 800x500 0
 webview/bind      w "keys"
 webview/bind      w "termSize"
+webview/bind/escape w "interrupt"     ;; Ctrl+C while Rebol evaluates
 webview/set-html  w page
 terminal: open xterm://
 
