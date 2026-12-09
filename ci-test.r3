@@ -220,6 +220,29 @@ unless all [
     ++ errors
 ]
 print-hline
+
+;-----------------------------------------------------------------------
+print as-yellow "A function bound with /escape interrupts a running evaluation."
+;; The page calls it after 0.2s; the loop would run 5s. It reaches Rebol only
+;; because the windows are pumped also during evaluation.
+started: none
+unless all [
+    handle? w: webview/create
+    webview/bind/escape w "interrupt"
+    unset? webview/set-html w {<script>setTimeout(() => window.interrupt(), 200);</script>}
+    (
+        started: now/precise
+        try/all [until [0:0:5 < difference now/precise started]]
+        true
+    )
+    0:0:4 > difference now/precise started
+    empty? w/calls                     ;; not queued as a call
+    webview/close w
+][
+    print as-red "The /escape binding did not interrupt the evaluation!"
+    ++ errors
+]
+print-hline
 ] ;; either no-display?
 
 prin as-yellow "TEST RESULT: "

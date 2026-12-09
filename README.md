@@ -128,6 +128,7 @@ Injects JavaScript code to be executed immediately upon loading a page
 Makes window.<name>(...) in the page call Rebol (as `custom` events, read from the handle's `calls`)
 * `webview` `[handle!]` webview instance
 * `name` `[string!]` JS function name
+* `/escape` Calling it interrupts the running evaluation instead (like CTRL+C in the console)
 
 #### `reply` `:webview` `:id` `:result`
 Settles the promise of a JavaScript call

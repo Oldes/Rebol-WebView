@@ -28,6 +28,7 @@ typedef struct wv_binding {
     struct wv_binding          *next;
     struct reb_webview_context *wc;
     char                       *name;
+    int                         escape;  // calling it interrupts the evaluation (bind/escape)
 } WVBIND;
 
 typedef struct reb_webview_context {

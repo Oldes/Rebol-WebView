@@ -58,6 +58,15 @@ static void on_call(const char *id, const char *req, void *arg) {
     reb_webview_context *wc = b->wc;
 
     if (wc->closed || !wc->w) return;   // being destroyed - nobody to answer
+    if (b->escape) {
+        // An interrupt, not a call: it must work while Rebol is busy (the
+        // windows are pumped also during evaluation), so it is not queued.
+        // This runs on the interpreter thread, between two evaluation steps,
+        // so the evaluation halts at its next signal check.
+        RL_ESCAPE(0);
+        webview_return(wc->w, id, 0, "null");
+        return;
+    }
     if (!WebView_Queue_Call(wc->hob, b->name, id, req))
         webview_return(wc->w, id, 1, "\"WebView: the call could not be queued\"");
 }
@@ -263,7 +272,8 @@ COMMAND cmd_webview_bind(RXIFRM *frm, void *ctx) {
     if (!wc || !wc->w || wc->closed) return RXR_FALSE;
     b = (WVBIND*)calloc(1, sizeof(WVBIND));
     if (!b) return RXR_FALSE;
-    b->wc   = wc;
+    b->wc     = wc;
+    b->escape = RXA_REF(frm, 3);
     b->name = (char*)malloc(strlen(ARG_String(2)) + 1);
     if (b->name) strcpy(b->name, ARG_String(2));
     // Refused also for a name bound already.
