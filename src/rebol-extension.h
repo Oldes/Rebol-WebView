@@ -1,7 +1,7 @@
 ////////////////////////////////////////////////////////////////////////
 // File: rebol-extension.h
 // Home: https://github.com/Oldes/Rebol3/
-// Date: 9-Dec-2026/8:39:04
+// Date: 12-Dec-2026/15:36:37
 // Note: This file is amalgamated from these sources:
 //
 //       reb-c.h
@@ -269,11 +269,9 @@ enum {
 #define MAX_INT_LEN     25
 #define MAX_HEX_LEN     16
 
-#ifdef ITOA64           // Integer to ascii conversion
-#define INT_TO_STR(n,s) _i64toa(n, s_cast(s), 10)
-#else
+// Integer to ascii conversion. Form_Int_Len is used on every platform -
+// it is faster than _i64toa, and the result does not depend on the C library.
 #define INT_TO_STR(n,s) Form_Int_Len(s, n, MAX_INT_LEN)
-#endif
 
 #ifdef ATOI64           // Ascii to integer conversion
 #define CHR_TO_INT(s)   _atoi64(cs_cast(s))
@@ -921,8 +919,8 @@ enum encoding_opts {
 ************************************************************************
 **
 **  Title: Extension Types (Isolators)
-**  Build: 3.22.21
-**  Date:  9-Dec-2026
+**  Build: 3.22.22
+**  Date:  12-Dec-2026
 **  File:  ext-types.h
 **
 **  AUTO-GENERATED FILE - Do not modify. (From: make-boot.reb)
@@ -2705,8 +2703,8 @@ typedef struct Reb_All {
 ************************************************************************
 **
 **  Title: Event Types
-**  Build: 3.22.21
-**  Date:  9-Dec-2026
+**  Build: 3.22.22
+**  Date:  12-Dec-2026
 **  File:  reb-evtypes.h
 **
 **  AUTO-GENERATED FILE - Do not modify. (From: make-boot.reb)
@@ -3136,6 +3134,17 @@ enum {
 	(RXI_VECTOR_ROWS(info) ? ((REBCNT)(tail) / RXI_VECTOR_ROWS(info)) : 0)
 #define RXI_VECTOR_IS_STRUCT(info) (RXI_VECTOR_TYPE(info) == VTSTRUCT)
 
+// Rows and columns of a vector argument as Rebol's `shape` reports them
+// (Vector_Rows_For in t-vector.c): a view not at its head, or an empty one,
+// is a single row. The value's info keeps the series' rows, so that HEAD of
+// it is shaped again - read the shape through these, not RXI_VECTOR_ROWS.
+#define RXI_VECTOR_VIEW_ROWS(arg, tail) \
+	(((arg)->vector.index == 0 && (tail) > 0 && RXI_VECTOR_ROWS((arg)->vector.info) > 1) \
+		? RXI_VECTOR_ROWS((arg)->vector.info) : 1)
+#define RXI_VECTOR_VIEW_COLS(arg, tail) \
+	(((REBCNT)(tail) > (arg)->vector.index ? (REBCNT)(tail) - (arg)->vector.index : 0) \
+		/ RXI_VECTOR_VIEW_ROWS(arg, tail))
+
 // Error Codes (returned in result value from some API functions):
 enum {
 	RXE_NO_ERROR,
@@ -3151,6 +3160,11 @@ enum {
 enum {
 	RXF_MOLD   = 1 << 0,  // mold instead of form
 	RXF_APPEND = 1 << 1,  // append to dst instead of replacing its content
+};
+
+// Flags of RL_Map_Put and RL_Map_Get (masks):
+enum {
+	RXMF_CASE = 1 << 0,  // keys are compared case-sensitively (like put/case, select/case)
 };
 
 #define SET_EXT_ERROR(v,n) ((v)->int32a = (n))
@@ -3721,8 +3735,8 @@ enum {
 ************************************************************************
 **
 **  Title: REBOL Host and Extension API
-**  Build: 3.22.21
-**  Date:  9-Dec-2026
+**  Build: 3.22.22
+**  Date:  12-Dec-2026
 **  File:  reb-lib.reb
 **
 **  AUTO-GENERATED FILE - Do not modify. (From: make-reb-lib.reb)
@@ -3734,7 +3748,7 @@ enum {
 // for compatiblity with the reb-lib DLL (using RL_Version.)
 #define RL_VER 3
 #define RL_REV 22
-#define RL_UPD 21
+#define RL_UPD 22
 
 // Bumped ONLY when an existing RL_API function's signature/semantics
 // change in a way that breaks old extension binaries calling it - i.e.
@@ -3826,6 +3840,12 @@ typedef struct rebol_ext_api {
 	REBCNT (*register_checksum)(const REBYTE *name, REBCSP *spec, u32 spec_size);
 	REBCNT (*register_cipher)(const REBYTE *name, REBCIS *spec, u32 spec_size);
 	int (*random_bytes)(void *ctx, REBYTE *dest, size_t length);
+	REBSER *(*make_map)(u32 size);
+	int (*map_put)(REBSER *map, RXIARG key, int key_type, RXIARG val, int val_type, u32 flags);
+	int (*map_get)(REBSER *map, RXIARG key, int key_type, RXIARG *result, u32 flags);
+	u32 (*word_canon)(u32 word);
+	u32 (*get_word_sym)(REBSER *series, u32 index);
+	u32 (*get_field_sym)(REBSER *obj, u32 index);
 } RL_LIB;
 
 #ifndef API_EXPORT
@@ -3997,12 +4017,21 @@ extern RL_LIB *RL;  // is passed to the RX_Init() function
 **	Load a string and evaluate the resulting block.
 **
 **	Returns:
-**		The datatype of the result (RXT_UNSUPPORTED for a type extensions cannot receive).
+**		The datatype of the result (RXT_UNSUPPORTED for a type extensions
+**		cannot receive); -RXT_ERROR when the load or the evaluation raised
+**		an error (result then holds the error!, which is also stored in
+**		system/state/last-error).
 **	Arguments:
 **		text - A null terminated UTF-8 (or ASCII) string to transcode
 **			into a block and evaluate.
 **		flags - set to zero for now
-**		result - value returned from evaluation.
+**		result - value returned from evaluation (may be NULL)
+**	Notes:
+**		Called from a command or a callback, an error never unwinds
+**		through the caller's C code, and the caller's TRY still works
+**		afterwards. HALT and QUIT still stop the evaluation as usual.
+**		At the top level (the host's console) it is the handler of
+**		HALT and QUIT itself.
 **
 */
 
@@ -4361,8 +4390,9 @@ extern RL_LIB *RL;  // is passed to the RX_Init() function
 **	Notes:
 **		The result is a null terminated copy of the name for your own use.
 **		The string is always UTF-8 encoded (chars > 127 are encoded.)
-**		In this API, word identifiers are always canonical. Therefore,
-**		the returned string may have different spelling/casing than expected.
+**		Word ids received from Rebol are canonical, so their string may
+**		have a different spelling/casing than in the data; the exact
+**		spelling's id comes from RL_Get_Word_Sym or RL_Get_Field_Sym.
 **		The string is allocated with OS_MAKE and you can OS_FREE it any time.
 */
 
@@ -5124,6 +5154,108 @@ extern RL_LIB *RL;  // is passed to the RX_Init() function
 **		passed directly where mbedtls expects a random generator.
 */
 
+#define RL_MAKE_MAP(a)              RL->make_map(a)
+/*
+**	REBSER *RL_Make_Map(u32 size)
+**
+**	Makes an empty map.
+**	Returns:
+**		A pointer to the map's series.
+**	Arguments:
+**		size - number of key/value pairs to reserve room for
+**	Notes:
+**		Fill it with RL_Map_Put. Return it with RXT_MAP and index 0, or
+**		store it in a block or another map.
+*/
+
+#define RL_MAP_PUT(a,b,c,d,e,f)     RL->map_put(a,b,c,d,e,f)
+/*
+**	int RL_Map_Put(REBSER *map, RXIARG key, int key_type, RXIARG val, int val_type, u32 flags)
+**
+**	Adds a key to a map with the given value, or replaces the value of
+**	an existing key (like PUT).
+**	Returns:
+**		1 if the key was added (also a removed key put again), 0 if the
+**		value of an existing key was replaced, -1 if refused: not a map,
+**		a protected map, a none or unset key, or an invalid key or value.
+**		Never raises an error.
+**	Arguments:
+**		map      - map series pointer (from RL_Make_Map, or a map argument)
+**		key      - the key
+**		key_type - datatype of the key
+**		val      - the value
+**		val_type - datatype of the value
+**		flags    - RXMF_CASE to compare keys case-sensitively (like put/case)
+**	Notes:
+**		A word key is stored as a set-word, and a string or binary key is
+**		copied (as with PUT).
+*/
+
+#define RL_MAP_GET(a,b,c,d,e)       RL->map_get(a,b,c,d,e)
+/*
+**	int RL_Map_Get(REBSER *map, RXIARG key, int key_type, RXIARG *result, u32 flags)
+**
+**	Gets the value of a key in a map (like SELECT).
+**	Returns:
+**		Datatype of the value (RXT_UNSUPPORTED for a type extensions
+**		cannot receive), 0 if the key is not in the map (or was removed),
+**		-1 if refused: not a map, or an invalid key. Never raises an error.
+**	Arguments:
+**		map      - map series pointer
+**		key      - the key
+**		key_type - datatype of the key
+**		result   - set to the value
+**		flags    - RXMF_CASE to compare keys case-sensitively (like select/case)
+*/
+
+#define RL_WORD_CANON(a)            RL->word_canon(a)
+/*
+**	u32 RL_Word_Canon(u32 word)
+**
+**	Returns the canonical id of a word id.
+**	Returns:
+**		The canonical word id, or 0 for an invalid id.
+**	Arguments:
+**		word - any word id (e.g. from RL_Map_Word or RL_Get_Word_Sym)
+**	Notes:
+**		Word ids received from Rebol (arguments, RL_Get_Value, RL_Get_Field,
+**		RL_Words_Of_Object, RL_Map_Words, path accessors) are canonical.
+**		RL_Map_Word returns the id of the exact spelling, which is the
+**		canonical one only when that spelling was the first one seen, so
+**		compare RL_Word_Canon(RL_Map_Word(...)) with received ids.
+*/
+
+#define RL_GET_WORD_SYM(a,b)        RL->get_word_sym(a,b)
+/*
+**	u32 RL_Get_Word_Sym(REBSER *series, u32 index)
+**
+**	Returns the exact-spelling id of a word in a block or map.
+**	Returns:
+**		The word id of the exact spelling, or 0 when there is no word
+**		at the index (or the series is not a block or map).
+**	Arguments:
+**		series - block or map series pointer
+**		index  - index of the value (zero based; in a map, keys are at
+**			even indexes)
+**	Notes:
+**		RL_Get_Value gives the canonical id of the same word.
+*/
+
+#define RL_GET_FIELD_SYM(a,b)       RL->get_field_sym(a,b)
+/*
+**	u32 RL_Get_Field_Sym(REBSER *obj, u32 index)
+**
+**	Returns the exact-spelling id of an object's field name.
+**	Returns:
+**		The word id of the exact spelling, or 0 when index is not the
+**		index of a field.
+**	Arguments:
+**		obj   - object pointer (e.g. from RXA_OBJECT)
+**		index - index of the field, as in RL_Words_Of_Object (one based)
+**	Notes:
+**		RL_Words_Of_Object gives the canonical ids of the same names.
+*/
+
 
 
 #define RL_MAKE_BINARY(s) RL_MAKE_STRING(s, FALSE)
@@ -5198,6 +5330,12 @@ RL_API REBFLG RL_Make_Error(RXIARG *out, const REBYTE *type, const REBYTE *id, R
 RL_API REBCNT RL_Register_Checksum(const REBYTE *name, REBCSP *spec, u32 spec_size);
 RL_API REBCNT RL_Register_Cipher(const REBYTE *name, REBCIS *spec, u32 spec_size);
 RL_API int RL_Random_Bytes(void *ctx, REBYTE *dest, size_t length);
+RL_API REBSER *RL_Make_Map(u32 size);
+RL_API int RL_Map_Put(REBSER *map, RXIARG key, int key_type, RXIARG val, int val_type, u32 flags);
+RL_API int RL_Map_Get(REBSER *map, RXIARG key, int key_type, RXIARG *result, u32 flags);
+RL_API u32 RL_Word_Canon(u32 word);
+RL_API u32 RL_Get_Word_Sym(REBSER *series, u32 index);
+RL_API u32 RL_Get_Field_Sym(REBSER *obj, u32 index);
 
 #endif
 
@@ -5238,11 +5376,28 @@ RL_API int RL_Random_Bytes(void *ctx, REBYTE *dest, size_t length);
 **
 **  The table is append-only: a host older than the headers an extension
 **  was built with has a shorter one. RX_Init gets its size in `opts`
-**  (0 from hosts which do not pass it) and should refuse such a host,
-**  rather than call past the end of its table.
+**  (0 from hosts which do not pass it) and refuses such a host, rather
+**  than call past the end of its table. It is the only check RX_Init
+**  does (see the RX_Init generated by make-extension.r3).
 ***********************************************************************/
 
 #define RL_LIB_OK(opts)  (RXI_LIB_SIZE(opts) >= sizeof(RL_LIB))
+
+
+/***********************************************************************
+**  Struct layout
+**
+**  The structs shared with the host must have the same layout on both
+**  sides (CHECK_STRUCT_ALIGN in reb-lib.h). That is known when the
+**  extension is compiled, so it is checked then: a wrongly packed
+**  extension fails to build (with this type's name in the error)
+**  instead of failing to load on a user's machine.
+***********************************************************************/
+
+#ifdef REB_EXT
+typedef char CHECK_STRUCT_ALIGN_failed__shared_structs_differ_from_the_host
+	[CHECK_STRUCT_ALIGN ? 1 : -1];
+#endif
 
 
 // Return type of every command function. The dispatch table requires
@@ -5289,6 +5444,13 @@ RL_API int RL_Random_Bytes(void *ctx, REBYTE *dest, size_t length);
 // Tests that argument `n` is a handle of the registered type `t`.
 #define FRM_IS_HANDLE(n, t)   (RXA_TYPE(frm,n) == RXT_HANDLE && RXA_HANDLE_TYPE(frm, n) == t)
 
+// "Not found" as the RL_ API returns it (in a 32-bit id or code point).
+// Unlike NOT_FOUND, it does not follow the width of REBLEN.
+#define RL_NOT_FOUND  ((REBCNT)-1)
+// TRUE when RL_REGISTER_HANDLE_SPEC (or RL_REGISTER_HANDLE) succeeded. They
+// report a refused spec with RL_NOT_FOUND, not zero; zero is also caught, so
+// a handle type variable which was never registered fails the check too.
+#define IS_HANDLE_REGISTERED(sym)  ((sym) != RL_NOT_FOUND && (sym) != 0)
 
 /***********************************************************************
 **  Returning
@@ -5348,3 +5510,4 @@ RL_API int RL_Random_Bytes(void *ctx, REBYTE *dest, size_t length);
 #endif
 
 #endif // REB_EXT_COMMON_H
+
