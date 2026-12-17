@@ -220,47 +220,27 @@ eggs: [
 	"Cmake WebView - x64"   [ name: %cmake-webview-x64   :target-x64   :cmake-webview ]
 	"Cmake WebView - arm64" [ name: %cmake-webview-arm64 :target-arm64 :cmake-webview ]
 
-	"Basic test" [
-		name: %basic
-		file: %src/bind.c
-		include: %$SISKIN_INSTALL_PREFIX/include/
-		include: %$SISKIN_INSTALL_PREFIX/include/webview/
-		:webview-libraries
+	"Rebol WebView extension: x86" [
+		name: %webview-x86.rebx
+		:target-x86
+		:r3-extension
 	]
-;@@ TODO - Rebol extensions
-	#if Windows? [
-;		"Rebol WebView extension: win32_x86" [
-;			name: %webview-windows-x86
-;			:target-x86
-;			:r3-extension
-;		]
-		"Rebol WebView extension: win32_x64" [
-			name: %webview-windows-x64
-			:target-x64
-			:r3-extension
-		]
+	"Rebol WebView extension: x64" [
+		name: %webview-x64.rebx
+		:target-x64
+		:r3-extension
 	]
-;	#if macOS? [
-;		"Rebol WebView extension: macos_x64" [
-;			name: %webview-macos-x64
-;			:target-x64
-;		]
-;		"Rebol WebView extension: macos_arm64" [
-;			name: %webview-macos-arm64
-;			:target-arm64
-;		]
+	"Rebol WebView extension: arm64" [
+		name: %webview-arm64.rebx
+		:target-arm64
+		:r3-extension
+	]
+;	"Basic test" [
+;		name: %basic
+;		file: %src/bind.c
+;		include: %$SISKIN_INSTALL_PREFIX/include/
+;		include: %$SISKIN_INSTALL_PREFIX/include/webview/
+;		:webview-libraries
 ;	]
-	#if Linux? [
-		"Rebol WebView extension:linux_x64" [
-			name: %webview-linux-x64
-			:target-x64
-			:r3-extension
-		]
-		"Rebol WebView extension: linux_arm64" [
-			name: %webview-linux-arm64
-			:target-arm64
-			:r3-extension
-		]
-	]
 ]
 

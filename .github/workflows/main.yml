@@ -1,46 +1,174 @@
-name: 'Rebol-WebView CI'
+#########################################################
+# This file is generated using make-workflow.r3 script! #
+#########################################################
+
+name: Rebol-WebView CI
 on:
-  # Triggers the workflow on push or pull request events but only for the main branch
   push:
-    branches: [ main ]
+    branches:
+      - main
+    paths-ignore:
+      - "**.md"
+      - LICENSE*
+      - .gitignore
+      - .gitattributes
+      - .editorconfig
   pull_request:
-    branches: [ main ]
+    branches:
+      - main
+    paths-ignore:
+      - "**.md"
+      - LICENSE*
+      - .gitignore
+      - .gitattributes
+      - .editorconfig
 
   # Allows you to run this workflow manually from the Actions tab
   workflow_dispatch:
 
 jobs:
   windows:
-    runs-on: windows-latest
+    runs-on: windows-2022
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4
+      uses: actions/checkout@v5
 
     - name: Install Siskin Builder
-      uses: oldes/install-siskin@v0.23.4
+      uses: oldes/install-siskin@latest
 
-    - name: List targets (clones webview sources)
-      run: ./siskin Rebol-WebView.nest --list
+    - name: Set Siskin locations
+      shell: bash
+      run: |
+        tee -a "$GITHUB_ENV" <<EOF
+        SISKIN_TEMP=$RUNNER_TEMP/siskin
+        SISKIN_INSTALL=$GITHUB_WORKSPACE/deps
+        REBOL_MODULES_DIR=$GITHUB_WORKSPACE/build
+        EOF
+
+    - name: Cache WebView install
+      id: WebView
+      uses: actions/cache@v5
+      with:
+        path: ${{ env.SISKIN_INSTALL }}
+        key: WebView-${{ runner.os }}-${{ github.job }}-${{ hashFiles('Rebol-WebView.nest') }}
 
     - name: Fix clang-format
       run: clang-format.exe -i ./webview/core/include/webview/detail/platform/linux/webkitgtk/dmabuf.hh
 
-    - name: Build WebView library using cmake
-      run: ./siskin Rebol-WebView.nest build-cmake
+    - name: "[BUILD] Static WebView library x64"
+      if: steps.WebView.outputs.cache-hit != 'true'
+      run: ./siskin Rebol-WebView.nest cmake-webview-x64
 
-    - name: Build 64bit Rebol/WebView extension
-      run: ./siskin Rebol-WebView.nest -o ./webview-windows-x64.rebx --msvc webview-windows-x64
-#
-#    - name: Install Rebol for extension test
-#      uses: oldes/install-rebol@v3.16.0
-#      with:
-#        product: Bulk
-#
-#    - name: Minimal Rebol/WebView extension test
-#      run:  ./rebol3 ci-test.r3
+    - name: "[BUILD] Rebol/WebView extension x64"
+      run: ./siskin Rebol-WebView.nest -o build/webview-windows-x64.rebx --msvc webview-x64.rebx
 
-    - uses: actions/upload-artifact@v4
+    - name: "[TEST] ci-test.r3"
+      run: ./siskin --script ci-test.r3
+
+    - uses: actions/upload-artifact@v6
       with:
-        name: Rebol-WebView-CI-${{github.run_id}}
-        path: ./*.rebx
+        name: Rebol-WebView CI-${{github.run_id}}-windows
+        path: build/*.rebx*
+
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v5
+
+    - name: Install Siskin Builder
+      uses: oldes/install-siskin@latest
+
+    - name: Set Siskin locations
+      shell: bash
+      run: |
+        tee -a "$GITHUB_ENV" <<EOF
+        SISKIN_TEMP=$RUNNER_TEMP/siskin
+        SISKIN_INSTALL=$GITHUB_WORKSPACE/deps
+        REBOL_MODULES_DIR=$GITHUB_WORKSPACE/build
+        EOF
+
+    - name: "[INSTALL] GTK and WebkitGTK"
+      run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev libwebkitgtk-6.0-dev
+
+    - name: Cache WebView install
+      id: WebView
+      uses: actions/cache@v5
+      with:
+        path: ${{ env.SISKIN_INSTALL }}
+        key: WebView-${{ runner.os }}-${{ github.job }}-${{ hashFiles('Rebol-WebView.nest') }}
+
+    - name: "[BUILD] Static WebView library x64"
+      if: steps.WebView.outputs.cache-hit != 'true'
+      run: ./siskin Rebol-WebView.nest cmake-webview-x64
+
+    - name: "[BUILD] Rebol/WebView extension x64"
+      run: ./siskin Rebol-WebView.nest -o build/webview-linux-x64.rebx --gzip webview-x64.rebx
+
+    - name: "[TEST] ci-test.r3"
+      run: ./siskin --script ci-test.r3
+
+    - uses: actions/upload-artifact@v6
+      with:
+        name: Rebol-WebView CI-${{github.run_id}}-linux
+        path: build/*.rebx*
+
+  macos:
+    if: github.event_name == 'workflow_dispatch' || github.run_attempt > 1
+    runs-on: macos-latest
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v5
+
+    - name: Install Siskin Builder
+      uses: oldes/install-siskin@latest
+      with:
+        arch: aarch64
+
+    - name: Install Siskin Builder (x64)
+      uses: oldes/install-siskin@latest
+      with:
+        arch: x86_64
+        name: siskin-x64
+
+    - name: Set Siskin locations
+      shell: bash
+      run: |
+        tee -a "$GITHUB_ENV" <<EOF
+        SISKIN_TEMP=$RUNNER_TEMP/siskin
+        SISKIN_INSTALL=$GITHUB_WORKSPACE/deps
+        REBOL_MODULES_DIR=$GITHUB_WORKSPACE/build
+        EOF
+
+    - name: Cache WebView install
+      id: WebView
+      uses: actions/cache@v5
+      with:
+        path: ${{ env.SISKIN_INSTALL }}
+        key: WebView-${{ runner.os }}-${{ github.job }}-${{ hashFiles('Rebol-WebView.nest') }}
+
+    - name: "[BUILD] Static WebView library x64"
+      if: steps.WebView.outputs.cache-hit != 'true'
+      run: ./siskin Rebol-WebView.nest cmake-webview-x64
+
+    - name: "[BUILD] Static WebView library arm64"
+      if: steps.WebView.outputs.cache-hit != 'true'
+      run: ./siskin Rebol-WebView.nest cmake-webview-arm64
+
+    - name: "[BUILD] Rebol/WebView extension x64"
+      run: ./siskin Rebol-WebView.nest -o build/webview-macos-x64.rebx --gzip webview-x64.rebx
+
+    - name: "[BUILD] Rebol/WebView extension arm64"
+      run: ./siskin Rebol-WebView.nest -o build/webview-macos-arm64.rebx --gzip webview-arm64.rebx
+
+    - name: "[TEST] ci-test.r3 (x64)"
+      run: ./siskin-x64 --script ci-test.r3
+
+    - name: "[TEST] ci-test.r3 (arm64)"
+      run: ./siskin --script ci-test.r3
+
+    - uses: actions/upload-artifact@v6
+      with:
+        name: Rebol-WebView CI-${{github.run_id}}-macos
+        path: build/*.rebx*
 
