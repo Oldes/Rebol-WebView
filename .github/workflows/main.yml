@@ -52,9 +52,6 @@ jobs:
         path: ${{ env.SISKIN_INSTALL }}
         key: WebView-${{ runner.os }}-${{ github.job }}-${{ hashFiles('Rebol-WebView.nest') }}
 
-    - name: Fix clang-format
-      run: clang-format.exe -i ./webview/core/include/webview/detail/platform/linux/webkitgtk/dmabuf.hh
-
     - name: "[BUILD] Static WebView library x64"
       if: steps.WebView.outputs.cache-hit != 'true'
       run: ./siskin Rebol-WebView.nest cmake-webview-x64

@@ -3,7 +3,7 @@
 ;-  (/uOu\)  https://github.com/Siskin-framework/Builder/                       
 ;-===="="=======================================================================
 
-github: webview/webview
+github: @webview ;= https://github.com/Siskin-framework/webview fork
 
 version: 0.0.1
 
