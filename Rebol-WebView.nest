@@ -206,8 +206,13 @@ cmake-webview: [
 		"-DWEBVIEW_BUILD_TESTS=OFF"
 		"-DWEBVIEW_BUILD_EXAMPLES=OFF"
 		"-DWEBVIEW_INSTALL_TARGETS=ON"
+		"-DWEBVIEW_ENABLE_CHECKS=OFF"
+		"-DWEBVIEW_IS_CI=OFF"
 	;- Above defined based on target
 		"$CMAKE_ARCH"
+	]
+	#if Posix? [
+		set CMAKE_COMMON: ["$CMAKE_COMMON" "-DWEBVIEW_BUILD_AMALGAMATION=OFF"]
 	]
 	cmd "cmake --fresh -B $SISKIN_TEMP/webview-$ARCH_NAME $CMAKE_GEN -S webview $CMAKE_COMMON"
 	cmd "cmake --build    $SISKIN_TEMP/webview-$ARCH_NAME --config release -j 8"
