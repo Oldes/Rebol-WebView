@@ -1,4 +1,8 @@
+[![rebol-webview](https://github.com/user-attachments/assets/011dd7a4-7aea-4cf4-9212-77038144b7d5)](https://github.com/Oldes/Rebol-WebView)
 [![Rebol-WebView CI](https://github.com/Oldes/Rebol-WebView/actions/workflows/main.yml/badge.svg)](https://github.com/Oldes/Rebol-WebView/actions/workflows/main.yml)
+[![Gitter](https://badges.gitter.im/rebol3/community.svg)](https://app.gitter.im/#/room/#Rebol3:gitter.im)
+[![Zulip](https://img.shields.io/badge/zulip-join_chat-brightgreen.svg)](https://rebol.zulipchat.com/)
+
 
 # Rebol/WebView
 
